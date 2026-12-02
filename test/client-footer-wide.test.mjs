@@ -80,12 +80,28 @@ test("lib/client.js: Issue #38 scoped container flex-wrap rule exists and avoids
   assert.equal(SRC.includes('":has(> * > .sm-footerBtn-wide)'), false, "must not use bare unscoped grandchild :has selector");
   assert.match(
     SRC,
-    /\.sm-footerBtn-wide\{flex:0 0 auto;[^}]*width:calc\(100% \+ 8px\);height:34px/,
+    /\.sm-footerBtn-wide\{flex:0 0 auto;[^}]*width:100%;height:34px/,
     "the full-width button retains its natural height in both row and column flex containers"
   );
   // Ensure we did NOT use fragile CSS module hashes or hardcoded third-party classes
   assert.equal(SRC.includes("_2H3hWW"), false, "must not hardcode CSS module hash _2H3hWW");
   assert.equal(SRC.includes("balance-stats-anchor"), false, "must not target other plugins' private classes");
+});
+
+// Issue #76: Align expanded sidebar footer button with official DSH rows via --dsh-sidebar-* CSS variables
+test("lib/client.js: Issue #76 .sm-footerBtn-wide aligns via --dsh-sidebar-* CSS variables", () => {
+  const match = SRC.match(/\.sm-footerBtn-wide\{([^}]+)\}/);
+  assert.ok(match, ".sm-footerBtn-wide CSS rule must exist");
+  const rule = match[1];
+  assert.match(rule, /(?:^|;)min-width:0(?:;|$)/);
+  assert.match(rule, /gap:var\(--dsh-sidebar-label-gap,6px\)/);
+  assert.match(rule, /(?:^|;)width:100%(?:;|$)/);
+  assert.match(rule, /(?:^|;)margin:4px 0(?:;|$)/);
+  assert.match(rule, /padding:0 calc\(var\(--dsh-sidebar-row-padding,12px\) - var\(--dsh-sidebar-paint-inset,3px\)\)/);
+  assert.match(rule, /border:none;border-inline:var\(--dsh-sidebar-paint-inset,3px\) solid transparent/);
+  assert.match(rule, /background-clip:padding-box/);
+  assert.equal(rule.includes("calc(100% + 8px)"), false, "must not widen button with calc(100% + 8px)");
+  assert.equal(rule.includes("4px -4px"), false, "must not offset button with negative horizontal margin");
 });
 
 // ----- 2. Functional tests via the harness -----
@@ -105,6 +121,7 @@ test("FooterAction renders wide button with icon + label when props.wide is true
       "wide button must not carry sm-footerBtn-rail; got " + btn.props.className,
     );
     assert.ok(!btn.props.title, "wide button should not duplicate the label as a title");
+    assert.equal(btn.props.children[0]?.props?.size, 16, "wide button must render 16px icon");
     const labels = nodes([btn], node => node.props && node.props.className === "sm-footerBtn-label");
     assert.equal(labels.length, 1, "wide button must render a label span");
     assert.equal(text(labels[0]), "会话与工作区");
@@ -128,6 +145,7 @@ test("FooterAction renders rail button as icon-only when props.wide is false", (
       "rail button must not carry sm-footerBtn-wide; got " + btn.props.className,
     );
     assert.equal(btn.props.title, "会话与工作区", "rail button must expose its label via the title attribute for hover");
+    assert.equal(btn.props.children[0]?.props?.size, 18, "rail button must render 18px icon");
     const labels = nodes([btn], node => node.props && node.props.className === "sm-footerBtn-label");
     assert.equal(labels.length, 0, "rail button must not render a label span");
   } finally {
