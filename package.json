@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-manager",
-  "version": "0.7.12",
+  "version": "0.7.13",
   "description": "DeepSeek Harness session and workspace manager —— Workspaces: archive and visibility. Sessions: move, migrate presets, delete, favorite, review later, prioritize, tag, and annotate. Batch operations. | DSH 会话与工作区管理——工作区：归档与显示。会话：跨工作区移动、预设迁移、删除；收藏、待回看、优先级、标签、备注。批量操作。",
   "license": "MIT",
   "keywords": [
@@ -35,14 +35,17 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "locale/*.json",
     "cordis.patch.yml",
     "LICENSE",
     "README.md",
     "README.zh.md",
+    "README.ru.md",
     "CHANGELOG.md",
     "scripts/heal-v2-sessions.ps1"
   ],
@@ -64,7 +67,7 @@
     "node": "^22.15.0 || >=24.0.0"
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/session-files.js && node --check lib/annotation-store.js && node --check lib/workspace-archive-store.js && node --check lib/clipboard-parser.js && node -e \"import('./lib/index.js')\"",
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/host-locale.js && node --check lib/session-files.js && node --check lib/annotation-store.js && node --check lib/workspace-archive-store.js && node --check lib/clipboard-parser.js && node -e \"import('./lib/index.js')\"",
     "test": "node scripts/run-tests.mjs",
     "check:package": "node scripts/check-package.mjs"
   }

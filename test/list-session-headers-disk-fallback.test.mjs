@@ -125,3 +125,53 @@ test("listSessionHeaders: returns [] when persistence.list() throws and disk has
   }
 });
 
+test("scanSessionHeaders: skips non-session subdirectories with arbitrary files while rejecting broken/future/recovery session artifacts (issue #75)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "dsh-sm-"));
+  try {
+    const projDir = join(home, "sessions", "chat");
+    // Non-session working directories under sessions/chat
+    for (const [sub, files] of [
+      ["empty-dir", []],
+      ["lock-only", ["session.lock"]],
+      ["crops", ["a.png", "b.png"]],
+      ["edge-tmp-2", ["prefs.json"]],
+      ["whisper-model", ["config.json", "weights.bin"]],
+    ]) {
+      await mkdir(join(projDir, sub), { recursive: true });
+      for (const f of files) await writeFile(join(projDir, sub, f), "data");
+    }
+    await mkdir(join(projDir, "crops", "nested"), { recursive: true });
+    await writeFile(join(projDir, "crops", "nested", "meta.txt"), "ok");
+
+    const persistence = { list: async () => [] };
+    const clean = await scanSessionHeaders(persistence, (n) => join(home, n));
+    assert.equal(clean.complete, true);
+    assert.deepEqual(clean.errors, []);
+
+    // Future unsupported canonical artifact still blocks complete scan
+    await mkdir(join(projDir, "future-v5"), { recursive: true });
+    await writeFile(join(projDir, "future-v5", "session.v5.jsonl.zstd"), "v5");
+    const withFuture = await scanSessionHeaders(persistence, (n) => join(home, n));
+    assert.equal(withFuture.complete, false);
+    assert.ok(withFuture.errors.some(e => e.message.includes("无法完整读取会话目录")));
+    await rm(join(projDir, "future-v5"), { recursive: true, force: true });
+
+    // Recovery backup artifact still blocks complete scan
+    await mkdir(join(projDir, "backup-only"), { recursive: true });
+    await writeFile(join(projDir, "backup-only", "session.v4.jsonl.zstd.abcdef.bak"), "bak");
+    const withBackup = await scanSessionHeaders(persistence, (n) => join(home, n));
+    assert.equal(withBackup.complete, false);
+    assert.ok(withBackup.errors.some(e => e.message.includes("无法完整读取会话目录")));
+    await rm(join(projDir, "backup-only"), { recursive: true, force: true });
+
+    // Corrupt canonical artifact still fails with header read error
+    await mkdir(join(projDir, "corrupt-v1"), { recursive: true });
+    await writeFile(join(projDir, "corrupt-v1", "session.jsonl"), "{\"id\":\"corrupt-v1\"");
+    const withCorrupt = await scanSessionHeaders(persistence, (n) => join(home, n));
+    assert.equal(withCorrupt.complete, false);
+    assert.ok(withCorrupt.errors.length >= 1);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+

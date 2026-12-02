@@ -351,7 +351,7 @@ test("cache consistency after move and corrupt line safety (issue #32)", async t
   );
 });
 
-test("sizeBytes: DSH official statSession return structure with sizeBytes > 5MB skips cache refold on all paths (issue #32)", async t => {
+test("sizeBytes: DSH official statSession return structure with sizeBytes > 32MB skips cache refold on all paths (issue #32)", async t => {
   const h = await createHarness(t);
   const staged = await h.stage({
     events: [
@@ -364,15 +364,15 @@ test("sizeBytes: DSH official statSession return structure with sizeBytes > 5MB 
   h.persistence.stat = async () => ({
     header: staged.header,
     revision: "rev-1",
-    sizeBytes: 10 * 1024 * 1024 // 10MB > 5MB limit
+    sizeBytes: 40 * 1024 * 1024 // 40MB > 32MB default limit
   });
 
   await h.mount().boot();
 
-  assert.equal(h.coldSnapshotCalls.length, 0, "boot refold must be skipped for large file (>5MB)");
+  assert.equal(h.coldSnapshotCalls.length, 0, "boot refold must be skipped for large file (>32MB)");
   assert.ok(
-    h.infoLogs.some(log => log.includes("skipping boot cache refold for large artifact") && log.includes("10485760 bytes")),
-    "must log info about skipping large artifact"
+    h.infoLogs.some(log => log.includes("skipping boot cache refold for large artifact") && log.includes("41943040 bytes") && log.includes("33554432 bytes")),
+    "must log info about skipping large artifact with actual size and limit"
   );
 
   // Now test post-move sizeBytes check as well
@@ -380,7 +380,7 @@ test("sizeBytes: DSH official statSession return structure with sizeBytes > 5MB 
   h.coldSnapshotCalls.length = 0;
   const res = await h.mount().request("/move", { sessionId: staged.header.id, targetWorkspaceId: "target" });
   assert.equal(res.status, 200);
-  assert.equal(h.coldSnapshotCalls.length, 0, "post-move refold must also be skipped for large file (>5MB)");
+  assert.equal(h.coldSnapshotCalls.length, 0, "post-move refold must also be skipped for large file (>32MB)");
 });
 
 test("budget: failed sessions are counted towards MAX_BOOT_REFOLD_COUNT to prevent infinite spin (issue #32)", async t => {

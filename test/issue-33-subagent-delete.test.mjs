@@ -326,12 +326,16 @@ test("issue #33: cold session with agents.get() throwing error does not break pr
   }
 });
 
-test("issue #71: empty session directories allow deletion previews and cascade, but nonempty unknown ones block execution", async t => {
+test("issue #71 & #75: empty or non-session directories allow deletion previews and cascade, while session-artifact or recovery files block execution", async t => {
   const f = await fixture(t);
   const parent = await f.stage({ id: "parent-empty-dir" });
   const child = await f.stage({ id: "child-empty-dir", header: { origin: "subagent", parentSession: parent.header.id } });
   const empty = dirname(f.artifactPath({ id: "session-00000000-0000-0000-0000-000000000000", cwd: parent.header.cwd }));
   await fs.mkdir(empty);
+  const nonSessionDir = join(dirname(empty), "crops");
+  await fs.mkdir(join(nonSessionDir, "nested"), { recursive: true });
+  await fs.writeFile(join(nonSessionDir, "chart.png"), "png-bytes");
+  await fs.writeFile(join(nonSessionDir, "nested", "note.txt"), "not a session");
   const plugin = f.mount();
   const preview = () => plugin.request("/delete-preview?sessionId=parent-empty-dir", undefined, "GET");
 
@@ -341,8 +345,11 @@ test("issue #71: empty session directories allow deletion previews and cascade, 
   const bulk = await plugin.request("/delete-preview", { sessionIds: [parent.header.id] });
   assert.equal(bulk.status, 200, bulk.data.error);
 
-  const sidecar = join(empty, "recovery.bak");
+  const sidecar = join(empty, "session.v4.jsonl.zstd.deadbeef.bak");
   await fs.writeFile(sidecar, "preserve");
+  const failedPreview = await preview();
+  assert.equal(failedPreview.status, 500);
+  assert.match(failedPreview.data.error, /扫描子智能体会话失败/);
   const failed = await plugin.request("/delete", { sessionId: parent.header.id, previewToken: single.data.result.previewToken });
   assert.equal(failed.status, 500);
   assert.match(failed.data.error, /扫描子智能体会话失败/);
@@ -355,6 +362,7 @@ test("issue #71: empty session directories allow deletion previews and cascade, 
   assert.equal(removed.status, 200, removed.data.error);
   assert.deepEqual(removed.data.result.deletedSubagents, [child.header.id]);
   assert.deepEqual(await fs.readdir(empty), []);
+  assert.equal(await fs.readFile(join(nonSessionDir, "chart.png"), "utf8"), "png-bytes");
 });
 
 test("issue #33: refuses cascade deletion when session scan is incomplete or errored", async t => {

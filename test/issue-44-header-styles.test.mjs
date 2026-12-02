@@ -110,3 +110,11 @@ test("Issue #44: rendered header buttons contain SVG vector icons rather than ra
   assert.equal(moreSvg.props.height, 14);
 });
 
+test("header favorite/review-later active state changes icon color only without background fill or shadow", () => {
+  const match = SRC.match(/\.sm-markIcon\.sm-markOn\{([^}]*)\}/);
+  assert.ok(match, ".sm-markIcon.sm-markOn rule must exist");
+  assert.match(match[1], /color:var\(--dsw-alias-state-business-primary,#356ae6\)!important/);
+  assert.match(match[1], /box-shadow:none/);
+  assert.doesNotMatch(match[1], /background/);
+});
+
