@@ -25,9 +25,9 @@ function countMatches(pat) {
   return n;
 }
 
-test("issue #34 static guards: exactly 9 window keydown listeners and 5 ae.blur() calls", () => {
-  assert.equal(countMatches('window.addEventListener("keydown", handler);'), 9);
-  assert.equal(countMatches('window.removeEventListener("keydown", handler);'), 9);
+test("issue #34 static guards: exactly 10 window keydown listeners and 5 ae.blur() calls", () => {
+  assert.equal(countMatches('window.addEventListener("keydown", handler);'), 10);
+  assert.equal(countMatches('window.removeEventListener("keydown", handler);'), 10);
   assert.equal(countMatches("ae.blur();"), 5);
   const backdropOnMouseDown = SRC.match(/className: "sm-nativeDialogBackdrop"[\s\S]{0,200}onMouseDown:/g) || [];
   assert.equal(backdropOnMouseDown.length, 0, "No backdrop may use onMouseDown to close");

@@ -614,7 +614,7 @@ test("panel: all native dialog footers use space-between (cancel on left, confir
 
 test("panel: delete dialogs render the confirm button in red (danger prop)", async t => {
   assert.match(SRC, /const danger = props\.danger === true;/);
-  assert.match(SRC, /\.sm-nativeDialogDanger\{background:var\(--dsw-alias-state-error-primary/);
+  assert.match(SRC, /\.sm-nativeDialogDanger\{background:var\(--sm-danger/);
   const invocations = (SRC.match(/danger: true[\s,]/g) || []).length;
   assert.ok(invocations >= 2, "expected >= 2 ConfirmDialog invocations with danger: true, got " + invocations);
 });
@@ -639,13 +639,13 @@ test("panel: sm-confirmDialog confirm button defaults to blue (not red); danger 
   // made every confirm dialog (move, delete, migrate) red by default. The
   // danger variant alone must paint the confirm red, only for the delete
   // dialog. We pin the default to DSH's business/accent token (blue).
-  assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogConfirm\{[^}]*state-business-primary/);
+  assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogConfirm\{[^}]*--sm-accent/);
   // sm-migrateDialog .sm-nativeDialogConfirm must also be blue.
-  assert.match(SRC, /\.sm-migrateDialog \.sm-nativeDialogConfirm\{[^}]*state-business-primary/);
+  assert.match(SRC, /\.sm-migrateDialog \.sm-nativeDialogConfirm\{[^}]*--sm-accent/);
   // The danger variant still uses state-error-primary.
-  assert.match(SRC, /\.sm-nativeDialogDanger\{background:var\(--dsw-alias-state-error-primary/);
+  assert.match(SRC, /\.sm-nativeDialogDanger\{background:var\(--sm-danger/);
   // No sm-nativeDialogConfirm rule may use state-error-primary anymore.
-  assert.ok(!SRC.match(/sm-nativeDialogConfirm\{[^}]*state-error-primary/),
+  assert.ok(!SRC.match(/sm-nativeDialogConfirm\{[^}]*(?:state-error-primary|--sm-danger)/),
     "no sm-nativeDialogConfirm rule may paint state-error-primary (the danger variant is the only red)");
 });
 
@@ -667,7 +667,7 @@ test("panel: danger variant wins against per-dialog button base (sm-confirmDialo
   // same specificity and are listed AFTER the base button rule (CSS
   // source order wins when specificity ties).
   assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogDanger,\.sm-migrateDialog \.sm-nativeDialogDanger/);
-  assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogDanger,\.sm-migrateDialog \.sm-nativeDialogDanger[\s\S]*?background:var\(--dsw-alias-state-error-primary/);
+  assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogDanger,\.sm-migrateDialog \.sm-nativeDialogDanger[\s\S]*?background:var\(--sm-danger/);
   // No other .sm-nativeDialogDanger rule may use background:transparent.
   assert.ok(!SRC.match(/\.sm-(?!nativeDialogDanger\b)[a-zA-Z]+\.sm-nativeDialogDanger\{[^}]*background:transparent/),
     "danger variant must always paint state-error-primary, never transparent");
@@ -916,15 +916,15 @@ test("panel: .sm-bulkDialog .sm-nativeDialogConfirm and Danger rules follow the 
   const baseIdx = SRC.indexOf(".sm-bulkDialog .sm-nativeDialogButton{");
   // Use lastIndexOf to skip the legacy combined rule at the top of
   // the file and find the rule we added right after the base button.
-  const confirmIdx = SRC.lastIndexOf(".sm-bulkDialog .sm-nativeDialogConfirm{background:var(--dsw-alias-state-business-primary");
-  const dangerIdx = SRC.lastIndexOf(".sm-bulkDialog .sm-nativeDialogDanger{background:var(--dsw-alias-state-error-primary");
+  const confirmIdx = SRC.lastIndexOf(".sm-bulkDialog .sm-nativeDialogConfirm{background:var(--sm-accent");
+  const dangerIdx = SRC.lastIndexOf(".sm-bulkDialog .sm-nativeDialogDanger{background:var(--sm-danger");
   assert.ok(baseIdx > 0, "base bulk button rule must exist");
   assert.ok(confirmIdx > baseIdx, "bulk confirm rule must come AFTER the base button rule (source-order wins over transparent)");
   assert.ok(dangerIdx > baseIdx, "bulk danger rule must come AFTER the base button rule (source-order wins over transparent)");
   assert.match(SRC.slice(confirmIdx, confirmIdx + 260), /color:var\(--dsw-alias-label-primary-foreground/);
-  assert.match(SRC.slice(confirmIdx, confirmIdx + 320), /border-color:var\(--dsw-alias-state-business-primary/);
+  assert.match(SRC.slice(confirmIdx, confirmIdx + 320), /border-color:var\(--sm-accent/);
   assert.match(SRC.slice(dangerIdx, dangerIdx + 260), /color:var\(--dsw-alias-label-primary-foreground/);
-  assert.match(SRC.slice(dangerIdx, dangerIdx + 320), /border-color:var\(--dsw-alias-state-error-primary/);
+  assert.match(SRC.slice(dangerIdx, dangerIdx + 320), /border-color:var\(--sm-danger/);
 });
 
 test("panel: .sm-panelDialog and .sm-annotationDialog confirm rule follows base button rule and paints blue", async t => {
@@ -932,9 +932,9 @@ test("panel: .sm-panelDialog and .sm-annotationDialog confirm rule follows base 
   const confirmIdx = SRC.indexOf(".sm-panelDialog .sm-nativeDialogConfirm", baseIdx);
   assert.ok(baseIdx > 0, "base panel dialog button rule must exist");
   assert.ok(confirmIdx > baseIdx, "panel dialog confirm rule must come AFTER the base button rule (source-order wins over transparent)");
-  assert.match(SRC.slice(confirmIdx, confirmIdx + 300), /background:var\(--dsw-alias-state-business-primary/);
+  assert.match(SRC.slice(confirmIdx, confirmIdx + 300), /background:var\(--sm-accent/);
   assert.match(SRC.slice(confirmIdx, confirmIdx + 300), /color:var\(--dsw-alias-label-primary-foreground/);
-  assert.match(SRC.slice(confirmIdx, confirmIdx + 300), /border-color:var\(--dsw-alias-state-business-primary/);
+  assert.match(SRC.slice(confirmIdx, confirmIdx + 300), /border-color:var\(--sm-accent/);
   assert.match(SRC.slice(confirmIdx, confirmIdx + 450), /filter:brightness\(\.94\)/);
 });
 

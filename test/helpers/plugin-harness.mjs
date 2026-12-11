@@ -15,6 +15,8 @@ export function mountPlugin(context) {
         return undefined;
       }
     };
+  let config;
+  try { config = Object.getOwnPropertyDescriptor(context, "config")?.value; } catch {}
   apply({
     ...context,
     connection,
@@ -23,7 +25,7 @@ export function mountPlugin(context) {
       if (label === "session-manager: http api") fn();
       else bootEffects.push(fn);
     },
-  });
+  }, config);
   return {
     async boot() { for (const effect of bootEffects) await effect(); },
     async confirmedDelete(path, body) {
@@ -33,22 +35,37 @@ export function mountPlugin(context) {
       if (!preview.data?.result?.previewToken) throw new Error("Test preview failed: " + JSON.stringify(preview.data));
       return this.request(path, { ...body, previewToken: preview.data.result.previewToken });
     },
-    async request(path, body, method = "POST", raw, headers = {}, ...hostPeer) {
+    openRequest(path, body, method = "POST", raw, headers = {}, ...hostPeer) {
       const req = Readable.from([raw ?? JSON.stringify(body ?? {})]);
       req.method = method;
       req.url = "/session-manager/api" + path;
       req.headers = { host: "localhost", ...headers };
+      const closeHandlers = new Set();
       let status;
       let data;
-      await handler(req, {
+      const res = {
+        writableEnded: false,
+        on(event, fn) { if (event === "close" && typeof fn === "function") closeHandlers.add(fn); return this; },
+        off(event, fn) { if (event === "close") closeHandlers.delete(fn); return this; },
+        removeListener(event, fn) { if (event === "close") closeHandlers.delete(fn); return this; },
         writeHead(code) { status = code; },
         end(text) {
+          this.writableEnded = true;
           if (text) {
             try { data = JSON.parse(text); } catch { data = text; }
           }
         }
-      }, ...hostPeer);
-      return { status, data };
+      };
+      const promise = Promise.resolve(handler(req, res, ...hostPeer)).then(() => ({ status, data }));
+      return {
+        promise,
+        disconnect() {
+          for (const fn of [...closeHandlers]) fn();
+        }
+      };
+    },
+    async request(path, body, method = "POST", raw, headers = {}, ...hostPeer) {
+      return this.openRequest(path, body, method, raw, headers, ...hostPeer).promise;
     },
   };
 }

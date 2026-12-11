@@ -1,6 +1,12 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mountPlugin } from "./helpers/plugin-harness.mjs";
+
+const isolatedHome = mkdtempSync(join(tmpdir(), "dsh-issue43-auth-"));
+after(() => rmSync(isolatedHome, { recursive: true, force: true }));
 
 test("issue #64: use the route's authenticated owner without calling legacy admit", async () => {
   let calls = 0;
@@ -30,6 +36,7 @@ function createBaseContext(overrides = {}) {
   let batchRan = false;
 
   const base = {
+    dshHomePath: (...segments) => join(isolatedHome, ...segments),
     sessions: {
       get: () => undefined,
       list: () => []

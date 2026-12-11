@@ -301,9 +301,9 @@ test("dialog opacity css: text, buttons, inputs and borders never follow the opa
     assert.ok(!opacityDriven.test(match[1]), "rule must not be tied to the opacity setting: " + match[0].slice(0, 60));
   }
 
-  // Buttons/inputs keep their own DSH colours.
-  assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogConfirm\{background:var\(--dsw-alias-state-business-primary,#356ae6\);color:var\(--dsw-alias-label-primary-foreground,#fff\)/);
-  assert.match(SRC, /\.sm-migrateDialog \.sm-nativeDialogDanger[\s\S]{0,200}background:var\(--dsw-alias-state-error-primary/);
+  // Buttons/inputs keep their own DSH-derived palette colours.
+  assert.match(SRC, /\.sm-confirmDialog \.sm-nativeDialogConfirm\{background:var\(--sm-accent\);color:var\(--dsw-alias-label-primary-foreground,#fff\)/);
+  assert.match(SRC, /\.sm-migrateDialog \.sm-nativeDialogDanger[\s\S]{0,200}background:var\(--sm-danger/);
 });
 
 test("dialog opacity css: every plugin dialog surface routes through the shared fill", () => {
@@ -413,4 +413,35 @@ test("dialog opacity css: no dependency on a specific third-party theme or its p
     !/--dsh-[a-z-]*modal-(fill|opacity|surface)/.test(SRC),
     "must not read third-party private theme variables"
   );
+});
+
+test("dialog opacity slider: uses slim custom track/thumb CSS and tracks live percentage variable", () => {
+  assert.match(SRC, /\.sm-settingsRange\{[^}]*appearance:none;-webkit-appearance:none/);
+  assert.match(SRC, /\.sm-settingsRange::-webkit-slider-runnable-track\{height:4px;border-radius:999px;[^}]*var\(--dsw-alias-border-l2/);
+  assert.match(SRC, /\.sm-settingsRange::-webkit-slider-thumb\{[^}]*width:12px;height:12px;margin-top:-4px;border-radius:50%;background:var\(--dsw-alias-switch-thumb/);
+  assert.match(SRC, /\.sm-settingsRange::-moz-range-track\{height:4px;border-radius:999px;[^}]*var\(--dsw-alias-border-l2/);
+  assert.match(SRC, /\.sm-settingsRange::-moz-range-thumb\{[^}]*width:12px;height:12px;border-radius:50%;background:var\(--dsw-alias-switch-thumb/);
+
+  const harness = mountClient();
+  const { SessionManagerSettingsCard, updateStore } = harness.exports;
+  const host = harness.mountComponent(SessionManagerSettingsCard, { t: harness.t });
+  try {
+    const getSlider = () => nodes(host.tree, n => n.type === "input" && n.props?.className === "sm-settingsRange")[0];
+
+    // Default 100% -> full track ("100%")
+    assert.equal(getSlider().props.style?.["--sm-range-pct"], "100%");
+
+    // 75% (midpoint of 50..100) -> "50%"
+    updateStore.setDialogOpacity(75);
+    host.render();
+    assert.equal(getSlider().props.style?.["--sm-range-pct"], "50%");
+
+    // 50% (min) -> "0%"
+    updateStore.setDialogOpacity(50);
+    host.render();
+    assert.equal(getSlider().props.style?.["--sm-range-pct"], "0%");
+  } finally {
+    host.dispose();
+    harness.dispose();
+  }
 });

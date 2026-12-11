@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.7.14 — 2026-12-11
+
+- Add a timeout, client-side abort cancellation, retry action, single-flight coalescing for concurrent header sweeps, fail-fast exit when `persistence.list()` errors, stat-validated disk header caching, event-loop yielding, and path/stage diagnostics for `/delete-preview` and `scanSessionHeaders` so a stalled or slow scan does not hang the confirmation dialog or stall other sessions indefinitely. [#79](https://github.com/hkkz9522/dsh-session-manager/issues/79)
+- Resolve the plugin client HTTP API base path (`resolveApiBase`) from script `/plugins/` prefix and `document.baseURI` instead of hardcoding root `/session-manager/api`, and surface readable HTTP status errors when a reverse proxy returns non-JSON (HTML) responses. [#80](https://github.com/hkkz9522/dsh-session-manager/issues/80)
+- Add an **Icon-only compact mode** setting (`settings.footerIconOnly`) in plugin preferences so the expanded sidebar footer button can render as a compact 36×36 icon-only button without wrapping multi-plugin footer rows. [#78](https://github.com/hkkz9522/dsh-session-manager/issues/78)
+- Add a bottom-left Settings icon and bottom-right GitHub icon in the panel footer opening a jump-free standalone `SettingsDialog`, unify icon-only sidebar footer tooltips (`renderTip`), polish the Settings Project section and Dialog Opacity range slider with a unified theme-derived softened color palette (`--sm-accent`, `--sm-danger`, `--sm-warn`, `--sm-success`), and guard strict-inject Cordis `ctx.config` reads during delete preview (`readPluginConfig`).
+
 ## 0.7.13 — 2026-12-02
 
 - Align the expanded sidebar footer button (`sm-footerBtn-wide`) with official DSH sidebar rows by consuming `--dsh-sidebar-row-padding`, `--dsh-sidebar-paint-inset`, and `--dsh-sidebar-label-gap` (`width: 100%`, `margin: 4px 0`, `background-clip: padding-box`) and rendering its expanded icon at 16px. [#76](https://github.com/hkkz9522/dsh-session-manager/issues/76)

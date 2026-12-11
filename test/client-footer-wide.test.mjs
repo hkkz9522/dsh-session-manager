@@ -46,11 +46,11 @@ test("lib/client.js: FooterAction renders different className for rail vs wide (
   assert.match(SRC, /sm-footerBtn-rail/, "sm-footerBtn-rail class must be defined");
 });
 
-test("lib/client.js: FooterAction renders the label only when wide", () => {
+test("lib/client.js: FooterAction renders the label only when showWide is true", () => {
   assert.match(
     SRC,
-    /wide \? h\("span", \{ className: "sm-footerBtn-label" \}, t\("footer\.label"\)\) : null/,
-    "FooterAction must render the label span only in the wide variant",
+    /showWide \? h\("span", \{ className: "sm-footerBtn-label" \}, t\("footer\.label"\)\) : null/,
+    "FooterAction must render the label span only in the expanded non-compact variant",
   );
 });
 
@@ -229,5 +229,114 @@ test("FooterAction multi-plugin compatibility: wide button coexists with other p
     } finally {
       api.dispose();
     }
+  }
+});
+
+// Issue #78: Icon-only compact footer mode in preferences
+test("FooterAction renders compact 36x36 icon-only button when footerIconOnly is enabled even in wide sidebar", async () => {
+  const api = mountClient({
+    wide: true,
+    initialStorage: { "dsh-session-manager-footer-icon-only": "1" }
+  });
+  try {
+    const { updateStore } = api.exports;
+    assert.equal(updateStore.getFooterIconOnly(), true);
+
+    const btn = nodes(api.footerTree, node => node.type === "button" && node.props && node.props["aria-label"] === "会话与工作区")[0];
+    assert.ok(btn, "expected footer button");
+    assert.ok(btn.props.className.includes("sm-footerBtn-rail"), "compact wide mode must use sm-footerBtn-rail");
+    assert.ok(!btn.props.className.includes("sm-footerBtn-wide"), "compact wide mode must not trigger .sm-footerBtn-wide");
+    assert.equal(btn.props.title, "会话与工作区", "compact button must expose hover title");
+    assert.equal(btn.props.children[0]?.props?.size, 18, "compact button must render 18px icon");
+    assert.equal(nodes([btn], n => n.props?.className === "sm-footerBtn-label").length, 0, "compact button must not render label span");
+
+    // Flipping back to false live-updates FooterAction to wide card mode
+    updateStore.setFooterIconOnly(false);
+    await api.flush();
+    assert.equal(api.localStorage.getItem("dsh-session-manager-footer-icon-only"), "0");
+    const updatedBtn = nodes(api.footerTree, node => node.type === "button" && node.props && node.props["aria-label"] === "会话与工作区")[0];
+    assert.ok(updatedBtn.props.className.includes("sm-footerBtn-wide"));
+    assert.equal(updatedBtn.props.children[0]?.props?.size, 16);
+    assert.equal(nodes([updatedBtn], n => n.props?.className === "sm-footerBtn-label").length, 1);
+  } finally {
+    api.dispose();
+  }
+});
+
+test("SessionManagerSettingsCard exposes footerIconOnly checkbox that persists preference and updates footer live", async () => {
+  const api = mountClient({ wide: true });
+  const { SessionManagerSettingsCard, updateStore } = api.exports;
+  const host = api.mountComponent(SessionManagerSettingsCard, { t: api.t });
+  try {
+    const checkbox = host.find(n => n.type === "input" && n.props?.type === "checkbox" && n.props?.["aria-label"] === api.t("settings.footerIconOnly"));
+    assert.ok(checkbox, "settings card must expose footerIconOnly checkbox");
+    assert.equal(checkbox.props.checked, false);
+
+    checkbox.props.onChange({ target: { checked: true } });
+    await api.flush();
+
+    assert.equal(updateStore.getFooterIconOnly(), true);
+    assert.equal(api.localStorage.getItem("dsh-session-manager-footer-icon-only"), "1");
+    const footerBtn = nodes(api.footerTree, node => node.type === "button" && node.props && node.props["aria-label"] === "会话与工作区")[0];
+    assert.ok(footerBtn.props.className.includes("sm-footerBtn-rail"));
+    assert.ok(!footerBtn.props.className.includes("sm-footerBtn-wide"));
+  } finally {
+    host.dispose();
+    api.dispose();
+  }
+});
+
+test("FooterAction uses renderTip (P.Tooltip) without native title when icon-only in wide or rail mode", () => {
+  function MockTooltip(props) { return props.children; }
+
+  // 1. Expanded + icon-only compact mode -> Tooltip side="top", no native browser title
+  const compactApi = mountClient({
+    wide: true,
+    initialStorage: { "dsh-session-manager-footer-icon-only": "1" },
+    primitives: { Tooltip: MockTooltip }
+  });
+  try {
+    const tips = nodes(compactApi.footerTree, n => n.type === MockTooltip);
+    assert.equal(tips.length, 1, "icon-only compact button must be wrapped in P.Tooltip");
+    assert.equal(tips[0].props.label, "会话与工作区");
+    assert.equal(tips[0].props.side, "top");
+    assert.equal(tips[0].props.portal, true);
+    assert.equal(tips[0].props.align, "center");
+    const btn = nodes(compactApi.footerTree, n => n.type === "button" && n.props?.["aria-label"] === "会话与工作区")[0];
+    assert.equal(btn.props.title, undefined, "must not duplicate native browser title when P.Tooltip is present");
+  } finally {
+    compactApi.dispose();
+  }
+
+  // 2. Collapsed rail mode -> Tooltip side="right", no native browser title
+  const railApi = mountClient({
+    wide: false,
+    primitives: { Tooltip: MockTooltip }
+  });
+  try {
+    const tips = nodes(railApi.footerTree, n => n.type === MockTooltip);
+    assert.equal(tips.length, 1, "collapsed rail button must be wrapped in P.Tooltip");
+    assert.equal(tips[0].props.label, "会话与工作区");
+    assert.equal(tips[0].props.side, "right");
+    assert.equal(tips[0].props.portal, true);
+    assert.equal(tips[0].props.align, "center");
+    const btn = nodes(railApi.footerTree, n => n.type === "button" && n.props?.["aria-label"] === "会话与工作区")[0];
+    assert.equal(btn.props.title, undefined, "must not duplicate native browser title when P.Tooltip is present");
+  } finally {
+    railApi.dispose();
+  }
+
+  // 3. Expanded default mode -> bare button, no Tooltip
+  const wideApi = mountClient({
+    wide: true,
+    primitives: { Tooltip: MockTooltip }
+  });
+  try {
+    const tips = nodes(wideApi.footerTree, n => n.type === MockTooltip);
+    assert.equal(tips.length, 0, "wide text+icon button must not wrap in Tooltip");
+    const btn = nodes(wideApi.footerTree, n => n.type === "button" && n.props?.["aria-label"] === "会话与工作区")[0];
+    assert.equal(btn.props.title, undefined);
+  } finally {
+    wideApi.dispose();
   }
 });

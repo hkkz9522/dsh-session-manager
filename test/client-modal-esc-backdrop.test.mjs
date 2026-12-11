@@ -39,8 +39,8 @@ const WINDOW_ADD = 'window.addEventListener("keydown", handler);';
 const WINDOW_RM = 'window.removeEventListener("keydown", handler);';
 
 test("lib/client.js: every modal listens for Esc at the window level (issue #7 fix)", () => {
-  assert.equal(countMatches(WINDOW_ADD), 9, `expected 9 window.addEventListener("keydown") call sites (panel + 4 inner dialogs + 4 bulk dialogs: BatchPreview/BatchResult/BulkTagInput/BulkChoice)`);
-  assert.equal(countMatches(WINDOW_RM), 9, `expected 9 matching window.removeEventListener cleanup call sites`);
+  assert.equal(countMatches(WINDOW_ADD), 10, `expected 10 window.addEventListener("keydown") call sites (panel + 4 inner dialogs + 4 bulk dialogs + SettingsDialog)`);
+  assert.equal(countMatches(WINDOW_RM), 10, `expected 10 matching window.removeEventListener cleanup call sites`);
 });
 
 

@@ -192,7 +192,7 @@ test("theme: select dropdowns follow the theme instead of the platform default",
   assert.ok(!/color-scheme\s*:/.test(SRC.replace(/\/\/[^\n]*/g, "").replace(/"[^"]*"/g, "")),
     "the plugin must not declare color-scheme");
   assert.match(SRC, /\.sm-panelDialog option,\.sm-nativeDialog option,\.sm-settingsCard option,\.sm-headerMenu option\{background-color:var\(--dsw-alias-bg-layer-3,#fff\);color:var\(--dsw-alias-label-primary,#111\)\}/);
-  assert.match(SRC, /\.sm-panelDialog option:checked,\.sm-nativeDialog option:checked,\.sm-settingsCard option:checked,\.sm-headerMenu option:checked\{background-color:var\(--dsw-alias-bg-layer-3,#fff\);color:var\(--dsw-alias-state-business-primary/);
+  assert.match(SRC, /\.sm-panelDialog option:checked,\.sm-nativeDialog option:checked,\.sm-settingsCard option:checked,\.sm-headerMenu option:checked\{background-color:var\(--dsw-alias-bg-layer-3,#fff\);color:var\(--sm-accent\)/);
   assert.match(SRC, /\.sm-panelDialog option:disabled,\.sm-nativeDialog option:disabled,\.sm-settingsCard option:disabled,\.sm-headerMenu option:disabled\{color:var\(--dsw-alias-label-tertiary/);
   // No dropdown-list rule may fall back to a translucent fill token.
   for (const decl of [...SRC.matchAll(/[^{};]*option[^{};]*\{([^}]*)\}/g)].map(m => m[1])) {
@@ -232,11 +232,17 @@ test("theme: each UI semantic reads the matching DSH token", () => {
   // border
   assert.match(SRC, /\.sm-panelDialog\{[^}]*border:1px solid var\(--dsw-alias-border-l2/);
   assert.match(SRC, /\.sm-settingsSection\{margin-top:14px;padding-top:12px;border-top:1px solid var\(--dsw-alias-border-l2/);
+  // centralized semantic palette derived from DSH tokens
+  assert.match(SRC, /:root\{--sm-accent:color-mix\(in srgb,var\(--dsw-alias-state-business-primary[^)]+\) 68%,var\(--dsw-alias-label-secondary[^)]+\)\)/);
+  assert.match(SRC, /--sm-danger:color-mix\(in srgb,var\(--dsw-alias-state-error-primary[^)]+\) 76%,var\(--dsw-alias-label-secondary[^)]+\)\)/);
+  assert.match(SRC, /--sm-warn:color-mix\(in srgb,var\(--dsw-alias-state-warn-primary[^)]+\) 72%,var\(--dsw-alias-label-secondary[^)]+\)\)/);
+  assert.match(SRC, /--sm-warn-label:color-mix\(in srgb,var\(--dsw-alias-state-warn-label[^)]+\) 76%,var\(--dsw-alias-label-secondary[^)]+\)\)/);
+  assert.match(SRC, /--sm-success:color-mix\(in srgb,var\(--dsw-alias-state-success-primary[^)]+\) 72%,var\(--dsw-alias-label-secondary[^)]+\)\)/);
   // accent / error / warning
-  assert.match(SRC, /\.sm-settingsLink\{color:var\(--dsw-alias-state-business-primary/);
-  assert.match(SRC, /\.sm-nativeDialogDanger\{background:var\(--dsw-alias-state-error-primary/);
-  assert.match(SRC, /\.sm-warn\{[^}]*background:var\(--dsw-alias-state-warn-tertiary/);
-  assert.match(SRC, /\.sm-updateStatusBox\.sm-success\{color:var\(--dsw-alias-state-success-primary/);
+  assert.match(SRC, /\.sm-settingsLink\{color:var\(--sm-accent/);
+  assert.match(SRC, /\.sm-nativeDialogDanger\{background:var\(--sm-danger/);
+  assert.match(SRC, /\.sm-warn\{[^}]*background:var\(--sm-warn-soft/);
+  assert.match(SRC, /\.sm-updateStatusBox\.sm-success\{color:var\(--sm-success/);
   // inputs / select / badge / tooltip
   assert.match(SRC, /\.sm-queryInput,\.sm-viewSelect\{[^}]*background:var\(--dsw-alias-bg-layer-2/);
   assert.match(SRC, /\.sm-noteInput\{[^}]*background:var\(--dsw-alias-bg-layer-2/);

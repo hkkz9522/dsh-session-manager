@@ -53,6 +53,7 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 - **Settings Card**: Registered under DSH Settings (`settings.plugin.item`). Displays current version, latest version, inline check/update buttons, an auto-check toggle, and GitHub repository link.
 - **Install Source (Registry)**: Select between **npm official registry** (`registry.npmjs.org`, default) and **China mainland mirror** (`registry.npmmirror.com`) in the Settings Card. Check for updates and download packages directly from the selected registry.
 - **Dialog opacity**: A 50%–100% slider (5% steps, default 100%) with a "Reset to default" button in the Settings Card's preferences section. Adjusts the background fill opacity of plugin dialogs in real time while keeping text, buttons, inputs, tags, and borders fully opaque.
+- **Sidebar footer entry**: Toggle **Icon-only compact mode** in the Settings Card's preferences section to show only the 36×36 icon button (with hover tooltip) even when the sidebar is expanded, saving vertical footer space.
 - **Theme**: Automatically follows the active DSH theme (including third-party theme plugins). Dialogs, settings cards, title-bar buttons, menus, inputs, and all other UI elements seamlessly adapt to light and dark themes.
 - **Filter, sort, and annotation dropdowns** stay within the visible viewport.
 

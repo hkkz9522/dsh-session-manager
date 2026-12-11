@@ -28,7 +28,7 @@ const clipboardStub = { writes: [], writeText(text) { this.writes.push(text); re
 /** Real, unmodified client bundle and registered slots, with a small hook host
  * to keep CI dependency-free. Tests exercise rendered controls, shared-store
  * subscriptions, async responses and the actual annotation editor. */
-export function mountClient({ sessions = [], current = "", archivedIds = [], workspaces = [], language = "zh", sessionCreatedAt = {}, fetchWorkspaces, saveWorkspaceRecord, sessionAnnotations = {}, fetchAnnotations, saveAnnotations, fetchUpdateCheck, fetchUpdateInstall, fetchUpdateStatus, fetchNpmLatest, fetchPresetScan, fetchDeletePreview, fetchBatch, confirm = () => true, wide = true, initialStorage = {}, innerWidth = 1200, innerHeight = 768, querySelector: customQuerySelector } = {}) {
+export function mountClient({ sessions = [], current = "", archivedIds = [], workspaces = [], language = "zh", sessionCreatedAt = {}, fetchWorkspaces, saveWorkspaceRecord, sessionAnnotations = {}, fetchAnnotations, saveAnnotations, fetchUpdateCheck, fetchUpdateInstall, fetchUpdateStatus, fetchNpmLatest, fetchPresetScan, fetchDeletePreview, fetchBatch, customFetch, confirm = () => true, wide = true, initialStorage = {}, innerWidth = 1200, innerHeight = 768, querySelector: customQuerySelector, primitives, baseURI, currentScriptSrc, setTimeout: customSetTimeout, clearTimeout: customClearTimeout } = {}) {
   // Fresh clipboard stub per mount so each test sees only its own writes.
   clipboardStub.writes.length = 0;
   let list = { ids: sessions.map(s => s.id), byId: Object.fromEntries(sessions.map(s => [s.id, s])), current };
@@ -259,7 +259,16 @@ export function mountClient({ sessions = [], current = "", archivedIds = [], wor
   };
   const head = { appendChild(node) { if (node && node.dataset) styleTags.push(node); } };
   const body = element("body");
-  const document = { documentElement, body, head, querySelector: matchSelector, querySelectorAll: () => [], createElement: element };
+  const document = {
+    documentElement,
+    body,
+    head,
+    querySelector: matchSelector,
+    querySelectorAll: () => [],
+    createElement: element,
+    ...(baseURI !== undefined ? { baseURI } : {}),
+    ...(currentScriptSrc !== undefined ? { currentScript: { src: currentScriptSrc } } : {}),
+  };
   let exports;
   const window = {
     innerWidth, innerHeight, confirm, alert: message => alerts.push(message),
@@ -299,17 +308,26 @@ export function mountClient({ sessions = [], current = "", archivedIds = [], wor
       }
       return !e.defaultPrevented;
     },
-    __ModuleLoader__: { load(bundle) { exports = bundle.factory(name => name === "react" ? React : name === "@deepseek-ai/dsh-client-ui-primitives" ? { IconArchiveOutline20: () => null } : {}); } },
+    __ModuleLoader__: { load(bundle) { exports = bundle.factory(name => name === "react" ? React : name === "@deepseek-ai/dsh-client-ui-primitives" ? { IconArchiveOutline20: () => null, ...(primitives || {}) } : {}); } },
   };
   const navigator = { clipboard: clipboardStub };
   runInNewContext(source, {
-    window, document, console, navigator, Error, AbortController, Event: (typeof Event !== "undefined" ? Event : class Event { constructor(t) { this.type = t; } }), localStorage: localStorageStub,
-    setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {},
+    window, document, console, navigator, URL, Error, AbortController, Event: (typeof Event !== "undefined" ? Event : class Event { constructor(t) { this.type = t; } }), localStorage: localStorageStub,
+    setInterval: () => 1, clearInterval() {}, setTimeout: customSetTimeout || (() => 1), clearTimeout: customClearTimeout || (() => {}),
     getComputedStyle: () => ({ colorScheme: "light", backgroundColor: "rgb(255,255,255)" }),
     get __DSH_SM_TEST_UPDATE__() { return globalThis.__DSH_SM_TEST_UPDATE__; },
     set __DSH_SM_TEST_UPDATE__(v) { globalThis.__DSH_SM_TEST_UPDATE__ = v; },
-    fetch: async (url, options) => {
-      requests.push({ url, options }); let data;
+    fetch: async (rawUrl, options) => {
+      requests.push({ url: rawUrl, options });
+      if (typeof customFetch === "function") {
+        const customRes = await customFetch(rawUrl, options);
+        if (customRes !== undefined) return customRes;
+      }
+      const apiBase = typeof exports?.resolveApiBase === "function" ? exports.resolveApiBase() : "/session-manager/api";
+      const url = typeof rawUrl === "string" && rawUrl.startsWith(apiBase)
+        ? "/session-manager/api" + rawUrl.slice(apiBase.length)
+        : rawUrl;
+      let data;
       if (url === "/session-manager/api/workspaces") data = response ? await response(options) : { ok: true, result: { workspaces: workspaceData, sessionCreatedAt } };
       else if (url === "/session-manager/api/annotations" && options?.method !== "POST") data = annotationFetch ? await annotationFetch() : { ok: true, result: { annotations: structuredClone(annotationData) } };
       else if (url === "/session-manager/api/annotations") {

@@ -51,8 +51,8 @@ test("header-responsive: .sm-headerBtn is filled with an opaque DSH button token
 });
 
 test("header-responsive: .sm-headerBtnDanger uses solid red on hover", () => {
-  assert.match(SRC, /\.sm-headerBtnDanger\{[^}]*color:var\(--dsw-alias-state-error-primary/);
-  assert.match(SRC, /\.sm-headerBtnDanger:hover:not\(:disabled\)\{background:var\(--dsw-alias-state-error-primary,#d92d20\);color:var\(--dsw-alias-label-primary-foreground,#fff\);border-color:var\(--dsw-alias-state-error-primary,#d92d20\)\}/);
+  assert.match(SRC, /\.sm-headerBtnDanger\{[^}]*color:var\(--sm-danger/);
+  assert.match(SRC, /\.sm-headerBtnDanger:hover:not\(:disabled\)\{background:var\(--sm-danger\);color:var\(--dsw-alias-label-primary-foreground,#fff\);border-color:var\(--sm-danger\)\}/);
   // The generic .sm-headerBtn:hover rule no longer needs to be beaten with
   // !important: the danger selector carries more class selectors, which wins
   // the specificity tie. Pin both the absence of !important and the fact that
@@ -71,7 +71,7 @@ test("header-responsive: compact dropdown menu classes follow DSH tokens", () =>
   assert.match(SRC, /\.sm-headerMenu\{[^}]*position:fixed/);
   assert.match(SRC, /\.sm-headerMenuItem\{[^}]*display:flex/);
   assert.doesNotMatch(SRC, /\.sm-headerMenuUltraOnly\{display:none!important\}/, "portaled menu actions must not depend on the header container");
-  assert.match(SRC, /\.sm-headerMenuItemDanger\{[^}]*color:var\(--dsw-alias-state-error-primary/);
+  assert.match(SRC, /\.sm-headerMenuItemDanger\{[^}]*color:var\(--sm-danger/);
   // The danger menu item keeps its red tint from a real DSH token instead of a
   // private light/dark palette, so it follows the active theme.
   assert.match(SRC, /\.sm-headerMenuItemDanger:hover\{background:var\(--dsw-alias-interactive-bg-hover-danger\)\}/);

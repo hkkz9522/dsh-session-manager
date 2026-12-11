@@ -198,8 +198,8 @@ test("Update styling: confirm button hover maintains solid blue background, whit
     "Must include hover rule for update dialog confirm button"
   );
   assert.ok(
-    css.includes("background:var(--dsw-alias-state-business-primary,#356ae6)!important"),
-    "Must preserve primary blue background on hover with !important"
+    css.includes("background:var(--sm-accent)!important"),
+    "Must preserve primary accent background on hover with !important"
   );
   assert.ok(
     css.includes("color:var(--dsw-alias-label-primary-foreground,#fff)!important"),
@@ -219,8 +219,8 @@ test("Update styling: confirm is blue with !important and cancel is transparent 
 
   assert.ok(
     css.includes(".sm-updateDialog .sm-nativeDialogConfirm,.sm-updateDialog .sm-nativeDialogButton.sm-nativeDialogConfirm")
-    && css.includes("background:var(--dsw-alias-state-business-primary,#356ae6)!important"),
-    "Must style confirm button as solid primary blue"
+    && css.includes("background:var(--sm-accent)!important"),
+    "Must style confirm button as solid primary accent"
   );
   assert.ok(
     css.includes(".sm-updateDialog .sm-nativeDialogCancel,.sm-updateDialog .sm-nativeDialogButton.sm-nativeDialogCancel")

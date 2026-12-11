@@ -1005,7 +1005,7 @@ test("ui dropdowns: custom select menu renders unified art style and handles sel
   const SRC = (await import("node:fs")).readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
 
   // Expanded select state highlights border and flips chevron
-  assert.match(SRC, /\.sm-selectExpanded\{[^}]*border-color:var\(--dsw-alias-state-business-primary/);
+  assert.match(SRC, /\.sm-selectExpanded\{[^}]*border-color:var\(--sm-accent/);
   assert.match(SRC, /\.sm-selectExpanded\{[^}]*d='m18 15-6-6-6 6'/);
 
   // Custom select menu popup styling: rounded corners (8px), soft border, theme surface, NO shadow
@@ -1023,8 +1023,8 @@ test("ui dropdowns: custom select menu renders unified art style and handles sel
   // Custom select option styling: 6px radius, hover and selected states, checkmark
   assert.match(SRC, /\.sm-customSelectOption\{[^}]*border-radius:6px/);
   assert.match(SRC, /\.sm-customSelectOption:hover:not\(\.sm-customSelectOptionDisabled\)\{[^}]*background-color:var\(--dsw-alias-interactive-bg-hover/);
-  assert.match(SRC, /\.sm-customSelectOptionSelected\{[^}]*color:var\(--dsw-alias-state-business-primary,#356ae6\)/);
-  assert.match(SRC, /\.sm-customSelectOptionCheck\{[^}]*color:var\(--dsw-alias-state-business-primary,#356ae6\)/);
+  assert.match(SRC, /\.sm-customSelectOptionSelected\{[^}]*color:var\(--sm-accent\)/);
+  assert.match(SRC, /\.sm-customSelectOptionCheck\{[^}]*color:var\(--sm-accent\)/);
 
   // Verify functional openCustomSelect and selection behavior in DOM environment
   const harness = await mountClient();

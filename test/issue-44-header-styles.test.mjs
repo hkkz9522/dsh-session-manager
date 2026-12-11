@@ -34,9 +34,9 @@ test("Issue #44: static CSS declares 28px height, border:0, transparent idle bac
 
   // Danger delete button styling
   assert.match(SRC, /\.sm-headerBtnDanger\{background:transparent/);
-  assert.match(SRC, /\.sm-headerBtnDanger\{[^}]*color:var\(--dsw-alias-state-error-primary/);
+  assert.match(SRC, /\.sm-headerBtnDanger\{[^}]*color:var\(--sm-danger/);
   assert.match(SRC, /\.sm-headerBtnDanger\{[^}]*border:0/);
-  assert.match(SRC, /\.sm-headerBtnDanger:hover:not\(:disabled\)\{background:var\(--dsw-alias-state-error-primary,#d92d20\);color:var\(--dsw-alias-label-primary-foreground,#fff\)/);
+  assert.match(SRC, /\.sm-headerBtnDanger:hover:not\(:disabled\)\{background:var\(--sm-danger\);color:var\(--dsw-alias-label-primary-foreground,#fff\)/);
 
   // Icon sizing in buttons
   assert.match(SRC, /\.sm-headerBtn svg\{width:14px;height:14px/);
@@ -113,7 +113,7 @@ test("Issue #44: rendered header buttons contain SVG vector icons rather than ra
 test("header favorite/review-later active state changes icon color only without background fill or shadow", () => {
   const match = SRC.match(/\.sm-markIcon\.sm-markOn\{([^}]*)\}/);
   assert.ok(match, ".sm-markIcon.sm-markOn rule must exist");
-  assert.match(match[1], /color:var\(--dsw-alias-state-business-primary,#356ae6\)!important/);
+  assert.match(match[1], /color:var\(--sm-accent\)!important/);
   assert.match(match[1], /box-shadow:none/);
   assert.doesNotMatch(match[1], /background/);
 });

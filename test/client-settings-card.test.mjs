@@ -295,3 +295,149 @@ test("Settings Card: registry select, opacity slider, and project badges align a
   assert.match(src, /\.sm-settingsRowLeft\{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:0;flex:1 1 auto\}/);
   assert.match(src, /\.sm-settingsHintInline\{margin-left:0;font-weight:normal\}/);
 });
+
+test("Session Manager panel footer puts Settings on bottom-left (crisp outline gear) and GitHub on bottom-right", async () => {
+  const harness = mountClient({ sessions: [{ id: "s1", displayTitle: "Alpha" }] });
+  try {
+    await harness.flush();
+    const { updateStore, SettingsDialog, SessionManagerSettingsCard, SettingsIcon } = harness.exports;
+
+    // 1. Header left now holds only the update icon; GitHub moved to bottom-right footer
+    const headerLeft = harness.find(n => typeof n.props?.className === "string" && n.props.className.split(" ").includes("sm-panelHeaderLeft"))[0];
+    assert.ok(headerLeft, "Header left container must exist");
+    assert.equal(
+      nodes([headerLeft], n => n.type === "a" && n.props?.href === "https://github.com/hkkz9522/dsh-session-manager").length,
+      0,
+      "GitHub anchor must no longer sit in top-left header"
+    );
+
+    // 2. Panel footer has Settings button on left and GitHub anchor on right
+    const footerEl = harness.find(n => typeof n.props?.className === "string" && n.props.className.split(" ").includes("sm-panelFooter"))[0];
+    assert.ok(footerEl, "Session Manager panel must render .sm-panelFooter at bottom");
+    const settingsBtn = nodes([footerEl], n => n.type === "button" && n.props?.["aria-label"] === harness.t("panel.settings.title"))[0];
+    const githubLink = nodes([footerEl], n => n.type === "a" && n.props?.href === "https://github.com/hkkz9522/dsh-session-manager")[0];
+    assert.ok(settingsBtn, "Bottom-left settings button must render inside .sm-panelFooter");
+    assert.ok(githubLink, "Bottom-right GitHub anchor must render inside .sm-panelFooter");
+    assert.ok(settingsBtn.props.className.includes("sm-panelHeaderGithub"), "Settings button must reuse .sm-panelHeaderGithub icon style");
+    assert.ok(githubLink.props.className.includes("sm-panelHeaderGithub"), "GitHub anchor keeps .sm-panelHeaderGithub style");
+
+    // 3. SettingsIcon renders crisp 24x24 outline gear SVG with inner circle
+    const iconEl = SettingsIcon({ size: 16 });
+    assert.equal(iconEl.type, "svg");
+    assert.equal(iconEl.props.viewBox, "0 0 24 24");
+    assert.equal(iconEl.props.fill, "none");
+    assert.equal(iconEl.props.stroke, "currentColor");
+    assert.ok(nodes([iconEl], n => n.type === "circle").length === 1, "Outline gear must include center circle");
+
+    // 4. Clicking bottom-left settings button opens standalone SettingsDialog without closing panel
+    assert.equal(updateStore.getSnapshot().settingsDialogOpen, false);
+    settingsBtn.props.onClick();
+    await harness.flush();
+
+    assert.equal(updateStore.getSnapshot().settingsDialogOpen, true);
+    assert.equal(harness.isOpen(), true, "SessionManagerPanel must stay open behind SettingsDialog");
+    const modalVnode = nodes(harness.footerTree, n => n.type === SettingsDialog)[0];
+    assert.ok(modalVnode, "FooterAction must render SettingsDialog when settingsDialogOpen is true");
+
+    // 3. SettingsDialog mounts SessionManagerSettingsCard with compactModal=true and closes cleanly on Esc / close button
+    const dlgHost = harness.mountComponent(SettingsDialog, { t: harness.t });
+    try {
+      const cardVnode = dlgHost.find(n => n.type === SessionManagerSettingsCard);
+      assert.ok(cardVnode, "SettingsDialog must render SessionManagerSettingsCard");
+      assert.equal(cardVnode.props.compactModal, true, "compactModal hides duplicate inner card header");
+
+      // Esc closes SettingsDialog while keeping SessionManagerPanel open
+      harness.keydown({ key: "Escape" });
+      await harness.flush();
+      assert.equal(updateStore.getSnapshot().settingsDialogOpen, false);
+      assert.equal(harness.isOpen(), true, "Esc on SettingsDialog must NOT close SessionManagerPanel");
+
+      // Re-open and close via header close button
+      updateStore.openSettingsDialog();
+      await harness.flush();
+      assert.equal(updateStore.getSnapshot().settingsDialogOpen, true);
+      const closeBtn = dlgHost.find(n => n.type === "button" && n.props?.["aria-label"] === harness.t("update.btn.close"));
+      assert.ok(closeBtn);
+      closeBtn.props.onClick();
+      await harness.flush();
+      assert.equal(updateStore.getSnapshot().settingsDialogOpen, false);
+      assert.equal(harness.isOpen(), true);
+    } finally {
+      dlgHost.dispose();
+    }
+  } finally {
+    harness.dispose();
+  }
+});
+
+test("SettingsDialog prevents window and section jumping during update status transitions", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
+
+  assert.match(src, /\.sm-settingsDialogLayer \.sm-nativeDialog\{[^}]*height:min\(560px,calc\(100vh - 32px\)\)[^}]*animation:none!important/);
+  assert.match(src, /\.sm-settingsDialogBody\{[^}]*scrollbar-gutter:stable/);
+
+  const harness = mountClient();
+  const { SessionManagerSettingsCard, updateStore } = harness.exports;
+  const host = harness.mountComponent(SessionManagerSettingsCard, { t: harness.t, compactModal: true });
+  try {
+    const statusBoxes = () => host.findAll(n => typeof n.props?.className === "string" && n.props.className.includes("sm-updateStatusBox"));
+
+    // 1. Idle (no notes): keeps invisible placeholder slot
+    Object.assign(updateStore.state, { status: "idle", notes: null, rollbackInfo: null, error: null });
+    updateStore._notify();
+    host.render();
+    let boxes = statusBoxes();
+    assert.equal(boxes.length, 1);
+    assert.ok(boxes[0].props.className.includes("sm-placeholder"));
+
+    // 2. Checking / available / updating / done / error: always exactly 1 status box
+    for (const [patch, expectedCls] of [
+      [{ status: "checking", notes: null }, "sm-checking"],
+      [{ status: "available", latestVersion: "9.9.9" }, "sm-warn"],
+      [{ status: "updating", latestVersion: "9.9.9" }, "sm-warn"],
+      [{ status: "done", application: "applied", installedVersion: "9.9.9" }, "sm-success"],
+      [{ status: "error", error: "boom", rollbackInfo: null }, "sm-error"],
+    ]) {
+      Object.assign(updateStore.state, patch);
+      updateStore._notify();
+      host.render();
+      boxes = statusBoxes();
+      assert.equal(boxes.length, 1, "compactModal must always render strictly 1 status slot for " + patch.status);
+      assert.ok(boxes[0].props.className.includes(expectedCls));
+      assert.equal(boxes[0].props.className.includes("sm-placeholder"), false);
+    }
+  } finally {
+    host.dispose();
+    harness.dispose();
+  }
+});
+
+test("Settings Card: Project section stacks repo label/link cleanly with GitHub icon and crisp badge buttons", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
+
+  assert.match(src, /\.sm-settingsProjectLeft\{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:0;flex:1 1 auto\}/);
+  assert.match(src, /\.sm-settingsProjectLabel\{display:inline-flex;align-items:center;gap:6px;[^}]*\}/);
+  assert.match(src, /\.sm-settingsLink\{color:var\(--sm-accent\);[^}]*font-family:[^;]*monospace;[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/);
+  assert.match(src, /\.sm-settingsBadgeLink\{[^}]*border-radius:8px;[^}]*color:var\(--dsw-alias-label-primary,#111\);[^}]*overflow:hidden/);
+  assert.match(src, /\.sm-settingsBadgeLink>span\{overflow:hidden;text-overflow:ellipsis;min-width:0\}/);
+
+  const harness = mountClient();
+  const { SessionManagerSettingsCard } = harness.exports;
+  const host = harness.mountComponent(SessionManagerSettingsCard, { t: harness.t });
+  try {
+    const projectLabel = nodes(host.tree, n => n.props?.className === "sm-settingsProjectLabel")[0];
+    assert.ok(projectLabel, "sm-settingsProjectLabel must exist");
+    assert.ok(text(projectLabel).includes(harness.t("settings.github")), "sm-settingsProjectLabel must show GitHub label");
+    const icons = nodes([projectLabel], n => typeof n.type === "function" && n.type.name === "GithubIcon");
+    assert.equal(icons.length, 1, "sm-settingsProjectLabel must render a GithubIcon component");
+    const svg = icons[0].type(icons[0].props);
+    assert.equal(svg.type, "svg");
+    assert.equal(svg.props.viewBox, "0 0 16 16");
+    assert.equal(svg.props.fill, "currentColor");
+  } finally {
+    host.dispose();
+    harness.dispose();
+  }
+});
