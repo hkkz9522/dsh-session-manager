@@ -4,9 +4,11 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { zstdCompressSync } from "node:zlib";
 import { Readable } from "node:stream";
 import { encodeFsSessionSegment, encodeProjectSegment } from "../lib/session-files.js";
@@ -385,4 +387,46 @@ test("Cordis strict inject proxy: delete-preview never reads uninjected ctx.conf
   const timeoutRes = await reqTimeout("/delete-preview?sessionId=s1");
   assert.equal(timeoutRes.status, 504);
   assert.equal(timeoutRes.data.code, "delete-preview-timeout");
+});
+
+test("delete-preview timeoutTimer keeps Node event loop alive until timeout fires without leaking", async (t) => {
+  const home = await fs.mkdtemp(join(tmpdir(), "dsh-issue79-loop-"));
+  t.after(async () => {
+    const rel = relative(resolve(tmpdir()), resolve(home));
+    assert.ok(rel.startsWith("dsh-issue79-loop-") && !rel.includes(sep));
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  await fs.mkdir(join(home, "sessions"), { recursive: true });
+  const harnessUrl = pathToFileURL(resolve("test/helpers/plugin-harness.mjs")).href;
+  const script = `
+    import { mountPlugin } from ${JSON.stringify(harnessUrl)};
+    const home = ${JSON.stringify(home)};
+    const wsPath = ${JSON.stringify(join(home, "ws1"))};
+    const entity = { id: "ws1", title: "ws1", path: wsPath, sessionIds: ["s1"] };
+    const plugin = mountPlugin({
+      dshHomePath: seg => home + "/" + seg,
+      config: { deletePreviewTimeoutMs: 40 },
+      logger: { info() {}, warn() {}, debug() {} },
+      workspaceRegistry: {
+        list: () => [entity],
+        requireState: () => ({ archivedSessionIds: [], workspaces: [{ id: "ws1", sessionIds: ["s1"] }] }),
+        setState: async () => {},
+        enqueueOperation: async op => op(),
+        headers: new Map(),
+        sessionPaths: new Map(),
+        invalidSessionPaths: new Map()
+      },
+      sessions: { list: () => [], get: () => undefined, remove: () => {}, refresh: async () => {} },
+      agents: { get: () => undefined },
+      sessionPersistence: { list: () => new Promise(() => {}) },
+      emit() {}
+    });
+    const res = await plugin.request("/delete-preview?sessionId=s1", null, "GET");
+    console.log(res.status + ":" + res.data?.code);
+  `;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    timeout: 5000
+  });
+  assert.equal(out.trim(), "504:delete-preview-timeout");
 });
