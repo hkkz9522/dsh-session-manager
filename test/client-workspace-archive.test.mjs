@@ -1446,3 +1446,146 @@ test("workspace archive refuses unknown prior membership before changing session
   assert.deepEqual(writes, []);
   assert.equal(app.exports.workspaceArchiveStore.getRecord("ws"), null);
 });
+
+test("workspace switch animation: keeps SmSwitch mounted while host save is in flight and falls back to retry only on failure", async t => {
+  const ws = { id: "ws1", name: "Alpha", path: "D:/work/alpha", updatedAt: 500, sessionIds: ["s1"] };
+  let resolveSave;
+  const app = await mountClient({
+    sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
+    workspaces: [ws],
+    saveWorkspaceRecord: () => new Promise(resolve => { resolveSave = resolve; })
+  });
+  t.after(() => app.dispose());
+  app.ctx.uiWorkspace.archiveSession = async () => {};
+  await app.flush();
+
+  const tabs = nodes(app.tree[0], n => n.type === "button" && n.props?.role === "tab");
+  tabs[1].props.onClick();
+  await app.flush();
+
+  let wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
+  let toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
+  const togglePromise = toggle.props.onClick();
+  await app.flush();
+
+  assert.equal(app.exports.workspaceArchiveStore.isBusy("ws1"), true);
+  assert.equal(app.exports.workspaceArchiveStore.getRecord("ws1")?.needsSave, true);
+
+  wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
+  toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
+  assert.ok(toggle, "SmSwitch must stay mounted while save is in flight");
+  assert.equal(toggle.props.visualChecked, false);
+  assert.equal(toggle.props.loading, true);
+  assert.equal(nodes(wsRow, n => n.type === "button" && text(n) === "重试保存").length, 0);
+
+  resolveSave({ ok: false, error: "disk full" });
+  await togglePromise;
+  await app.flush();
+
+  assert.equal(app.exports.workspaceArchiveStore.isBusy("ws1"), false);
+  wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
+  assert.equal(nodes(wsRow, n => n.props?.role === "switch").length, 0);
+  assert.equal(nodes(wsRow, n => n.type === "button" && text(n) === "重试保存").length, 1);
+});
+
+test("workspace switch animation: delays spinner until 300ms and clears pending timer cleanly", async t => {
+  const timers = [];
+  let nextId = 10;
+  const clearedIds = [];
+  const app = await mountClient({
+    setTimeout(fn, ms) {
+      const id = ++nextId;
+      timers.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimeout(id) {
+      clearedIds.push(id);
+      const entry = timers.find(item => item.id === id);
+      if (entry) entry.cleared = true;
+    }
+  });
+  t.after(() => app.dispose());
+  timers.length = 0;
+  clearedIds.length = 0;
+
+  const sHost = app.mountComponent(app.exports.SmSwitch, {
+    checked: true,
+    visualChecked: false,
+    loading: true,
+    ariaLabel: "切换工作区归档状态: Alpha"
+  });
+  t.after(() => sHost.dispose());
+
+  const switchBtn = sHost.find(n => n.props?.role === "switch");
+  assert.equal(switchBtn.props["aria-busy"], true);
+  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-switchSpinner")).length, 0, "spinner must not render on initial click frame");
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 300);
+
+  timers[0].fn();
+  sHost.render();
+  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-switchSpinner")).length, 1, "spinner renders after 300ms delay");
+
+  sHost.props = { ...sHost.props, loading: false };
+  sHost.render();
+  assert.ok(clearedIds.includes(timers[0].id));
+  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-switchSpinner")).length, 0, "spinner hides once loading completes");
+
+  sHost.props = { ...sHost.props, loading: true };
+  sHost.render();
+  assert.equal(timers.length, 2);
+  sHost.props = { ...sHost.props, loading: false };
+  sHost.render();
+  assert.equal(timers[1].cleared, true, "fast completion before 300ms cancels pending spinner timer");
+});
+
+test("workspace switch animation: markBusy and clearing needsSave keep DSH workspaces.list snapshot stable without redundant listener calls", async t => {
+  const app = await mountClient({
+    sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
+    workspaces: [
+      { id: "ws1", name: "Alpha", path: "D:/work/alpha", updatedAt: 500, sessionIds: ["s1"] },
+      { id: "ws2", name: "Beta", path: "D:/work/beta", updatedAt: 600, sessionIds: [] }
+    ]
+  });
+  t.after(() => app.dispose());
+  await app.flush();
+
+  const store = app.exports.workspaceArchiveStore;
+  const model = app.ctx.workspaces.list;
+  let modelEvents = 0;
+  const unsub = model.subscribe(() => { modelEvents++; });
+  t.after(() => unsub());
+
+  const snap0 = model.getSnapshot();
+  modelEvents = 0;
+
+  store.markBusy("ws1", true);
+  assert.equal(modelEvents, 0, "markBusy(true) must not notify DSH workspaces.list subscribers");
+  assert.strictEqual(model.getSnapshot(), snap0, "markBusy(true) must keep view snapshot reference stable");
+
+  store.markBusy("ws1", false);
+  assert.equal(modelEvents, 0, "markBusy(false) must not notify DSH workspaces.list subscribers");
+  assert.strictEqual(model.getSnapshot(), snap0, "markBusy(false) must keep view snapshot reference stable");
+
+  const baseRec = { workspaceId: "ws1", archived: true, archivedAt: 123, sessionIds: ["s1"], pending: [] };
+  store.saveArchiveRecord("ws1", { ...baseRec, needsSave: true });
+  assert.equal(modelEvents, 1, "archiving ws1 notifies DSH workspaces.list subscribers once");
+  const snapArchived = model.getSnapshot();
+  assert.notStrictEqual(snapArchived, snap0);
+
+  modelEvents = 0;
+  store.saveArchiveRecord("ws1", baseRec);
+  assert.equal(modelEvents, 0, "clearing needsSave without view changes must not notify DSH workspaces.list subscribers");
+  assert.strictEqual(model.getSnapshot(), snapArchived, "clearing needsSave preserves view snapshot reference");
+});
+
+test("workspace switch animation: CSS preserves GPU thumb transform, full-opacity active loading state, and row transition specificity", async () => {
+  const SRC = (await import("node:fs")).readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
+  const cssStart = SRC.indexOf("const css = [");
+  const css = eval("[" + SRC.slice(cssStart + "const css = [".length, SRC.indexOf('].join("");', cssStart)) + "]").join("");
+  const switchRule = css.match(/\.sm-switch\{([^}]*)\}/)?.[1] || "";
+  assert.ok(switchRule && !/overflow\s*:\s*hidden/.test(switchRule), ".sm-switch must not clip thumb shadow with overflow:hidden");
+  assert.match(css, /\.sm-switch\.sm-switchLoading\{opacity:1;cursor:pointer\}/);
+  assert.match(css, /\.sm-switchThumb\{[^}]*transform:translateX\(0\)[^}]*transition:transform \.18s cubic-bezier\(\.4,0,\.2,1\)/);
+  assert.match(css, /\.sm-panelDialog \.sm-workspaceRow\{transition:background \.12s ease,border-color \.12s ease,opacity \.18s ease\}/);
+});

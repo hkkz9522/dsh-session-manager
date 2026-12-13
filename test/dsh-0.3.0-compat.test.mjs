@@ -1,0 +1,485 @@
+/**
+ * Regression & compatibility coverage for v0.8.0:
+ *   1. DSH v0.3.0-rc.1 adaptations:
+ *      - origin: "side" isolation + parent cascade vs. origin: "rewind" preservation
+ *      - SessionProjectionCache 0.3.0-rc.1 write / table.delete / getProjectionsFromCache (no coldSnapshot/cachedSnapshot)
+ *      - Experimental SQLite session persistence (.segments scan skip + fail-closed delete/migrate)
+ *      - Client: useSessionStatus, useTheme, uiWorkspace.openSession onMove/onMigrate, [data-slot="sidebar.footer.action"] CSS, /client primitives subpath, icon.svg manifest
+ *   2. v0.8.0 UI & visual aesthetics polish:
+ *      - Search icon & clear button, segmented archive filter, SVG filter/note/close icons, empty state reset button,
+ *        pure-CSS settings checkbox switch, sm-settingsVersionBox, unified dialog radii/shadows.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs/promises";
+import { readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { zstdCompressSync } from "node:zlib";
+import { encodeFsSessionSegment, encodeProjectSegment } from "../lib/session-files.js";
+import { mountPlugin } from "./helpers/plugin-harness.mjs";
+import { mountClient, nodes, text } from "./helpers/client-harness.mjs";
+
+const CLIENT_SRC = readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
+const CSS_START = CLIENT_SRC.indexOf("const css = [");
+const CLIENT_CSS = eval("[" + CLIENT_SRC.slice(CSS_START + "const css = [".length, CLIENT_SRC.indexOf('].join("");', CSS_START)) + "]").join("");
+const frame = (s) => zstdCompressSync(Buffer.from(s));
+
+async function createHostFixture(t, options = {}) {
+  const home = await fs.mkdtemp(join(tmpdir(), "dsh-v030-test-"));
+  t.after(async () => {
+    const rel = relative(resolve(tmpdir()), resolve(home));
+    assert.ok(rel.startsWith("dsh-v030-test-") && !rel.includes(sep));
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  await fs.mkdir(join(home, "sessions"), { recursive: true });
+  const ws1Path = join(home, "ws1");
+  const ws2Path = join(home, "ws2");
+  await fs.mkdir(ws1Path, { recursive: true });
+  await fs.mkdir(ws2Path, { recursive: true });
+
+  let state = {
+    archivedSessionIds: [],
+    workspaces: [
+      { id: "ws1", sessionIds: [] },
+      { id: "ws2", sessionIds: [] },
+    ],
+  };
+
+  const makeEntity = (id, title, path) => ({
+    id,
+    title,
+    path,
+    get record() { return state.workspaces.find((w) => w.id === id); },
+    get sessionIds() { return this.record.sessionIds; },
+    async attachSession(sid) {
+      if (!this.sessionIds.includes(sid)) this.record.sessionIds.push(sid);
+    },
+    async detachSession(sid) {
+      this.record.sessionIds = this.sessionIds.filter((x) => x !== sid);
+    },
+  });
+
+  const entities = [
+    makeEntity("ws1", "Workspace 1", ws1Path),
+    makeEntity("ws2", "Workspace 2", ws2Path),
+  ];
+
+  const registry = {
+    list: () => entities,
+    requireState: () => state,
+    setState: async (next) => { state = next; },
+    enqueueOperation: async (op) => op(),
+    headers: new Map(),
+    sessionPaths: new Map(),
+    invalidSessionPaths: new Map(),
+  };
+
+  const liveSessions = new Map();
+  const liveAgents = new Map();
+  const headersList = [];
+
+  const artifactPath = (header, filename = "session.v4.jsonl.zstd") =>
+    join(home, "sessions", encodeProjectSegment(header.cwd), encodeFsSessionSegment(header.id), filename);
+
+  const liveWriters = new Map();
+  const persistence = {
+    list: async () => [...headersList],
+    tracker: { writers: liveWriters },
+    ...(options.omitLocate ? {} : {
+      locate: (header) => {
+        const h = header?.cwd ? header : headersList.find((item) => item.id === header?.id);
+        return h?.cwd ? { path: artifactPath(h) } : undefined;
+      },
+    }),
+    ...(typeof options.stat === "function" ? { stat: options.stat } : {}),
+  };
+
+  const services = {
+    workspaceRegistry: registry,
+    sessionPersistence: persistence,
+    dshHomePath: (seg) => join(home, seg),
+    agentPresets: { list: async () => [{ id: "p1" }, { id: "p2" }] },
+    ...(options.services || {}),
+  };
+
+  const ctx = {
+    workspaceRegistry: registry,
+    sessions: {
+      get: (id) => liveSessions.get(id),
+      list: () => [...liveSessions.values()],
+      flush: async () => {},
+    },
+    agents: { get: (id) => liveAgents.get(id) },
+    waterfall: async (_name, _payload, fallback) => (typeof fallback === "function" ? fallback() : []),
+    parallel: async () => [],
+    workspaces: {
+      archiveSession: async (sid) => {
+        state = { ...state, archivedSessionIds: Array.from(new Set([...state.archivedSessionIds, sid])) };
+      },
+    },
+    get: (name) => services[name],
+    emit: () => {},
+    logger: { info() {}, warn() {}, error() {} },
+    on: () => () => {},
+  };
+
+  const plugin = mountPlugin(ctx);
+
+  async function stage({ id, cwd = ws1Path, filename = "session.v4.jsonl.zstd", events = [], header: overrides = {}, registerInList = true } = {}) {
+    const header = { id, cwd, version: 4, isSeeded: false, agentPreset: "p1", origin: "user", blank: false, ...overrides };
+    const path = artifactPath(header, filename);
+    await fs.mkdir(dirname(path), { recursive: true });
+    const chunks = [frame(JSON.stringify(header) + "\n")];
+    for (const ev of events) chunks.push(frame(JSON.stringify(ev) + "\n"));
+    await fs.writeFile(path, Buffer.concat(chunks));
+    if (registerInList) headersList.push(header);
+    return { header, path };
+  }
+
+  return { home, ws1Path, ws2Path, entities, registry, persistence, liveWriters, liveSessions, services, headersList, plugin, stage, exists: async (p) => { try { await fs.access(p); return true; } catch { return false; } } };
+}
+
+test("host origin 'side' vs 'rewind': side hidden/non-movable/cascade-deleted, rewind preserved as ordinary session", async (t) => {
+  const f = await createHostFixture(t);
+  const parent = await f.stage({ id: "parent-1" });
+  const sideChild = await f.stage({ id: "side-1", header: { origin: "side", parentSession: "parent-1" } });
+  const sideNestedSubagent = await f.stage({ id: "sub-under-side", header: { origin: "subagent", parentSession: "side-1" } });
+  const rewindSession = await f.stage({ id: "rewind-1", header: { origin: "rewind", parentSession: "parent-1" } });
+
+  // 1. Boot workspace attach attaches parent & rewind, skips side
+  await f.plugin.boot();
+  assert.ok(f.entities[0].sessionIds.includes("parent-1"), "parent session attaches");
+  assert.ok(f.entities[0].sessionIds.includes("rewind-1"), "rewind session attaches as ordinary session");
+  assert.ok(!f.entities[0].sessionIds.includes("side-1"), "side session must not attach to workspace");
+  assert.ok(!f.entities[0].sessionIds.includes("sub-under-side"), "subagent must not attach");
+
+  // 2. /preset-scan excludes side but includes rewind
+  const scanRes = await f.plugin.request("/preset-scan", null, "GET");
+  assert.equal(scanRes.status, 200);
+  const scannedIds = scanRes.data.result.rows.map((r) => r.sessionId);
+  assert.ok(scannedIds.includes("parent-1"));
+  assert.ok(scannedIds.includes("rewind-1"));
+  assert.ok(!scannedIds.includes("side-1"), "preset-scan must omit side sessions");
+
+  // 3. /move rejects side (side-unsupported), succeeds for rewind
+  const moveSide = await f.plugin.request("/move", { sessionId: "side-1", targetWorkspaceId: "ws2" });
+  assert.equal(moveSide.status, 500);
+  assert.equal(moveSide.data.code, "side-unsupported");
+  assert.equal(await f.exists(sideChild.path), true);
+
+  const moveRewind = await f.plugin.request("/move", { sessionId: "rewind-1", targetWorkspaceId: "ws2" });
+  assert.equal(moveRewind.status, 200);
+  assert.equal(moveRewind.data.result.moved, true);
+  assert.ok(f.entities[1].sessionIds.includes("rewind-1"), "rewind moved cleanly to ws2");
+
+  // 4. Non-delete /batch skips side (side-skip) while keeping valid targets
+  const batchFav = await f.plugin.request("/batch", { action: "favorite", sessionIds: ["side-1", "rewind-1"] });
+  assert.equal(batchFav.status, 200);
+  const sideBatchItem = batchFav.data.result.items.find((i) => i.sessionId === "side-1");
+  const rewindBatchItem = batchFav.data.result.items.find((i) => i.sessionId === "rewind-1");
+  assert.equal(sideBatchItem.status, "skipped");
+  assert.equal(sideBatchItem.reason, "side-skip");
+  assert.equal(rewindBatchItem.status, "success");
+
+  // 5. Parent /delete-preview and /delete cascade to descendant side & subagent, NEVER rewind
+  const preview = await f.plugin.request("/delete-preview?sessionId=parent-1", null, "GET");
+  assert.equal(preview.status, 200);
+  assert.equal(preview.data.result.subagentCount, 2, "side + nested subagent both counted for cascade");
+  assert.deepEqual(new Set(preview.data.result.subagents.map((s) => s.id)), new Set(["side-1", "sub-under-side"]));
+
+  const delRes = await f.plugin.confirmedDelete("/delete", { sessionId: "parent-1" });
+  assert.equal(delRes.status, 200);
+  assert.equal(await f.exists(parent.path), false);
+  assert.equal(await f.exists(sideChild.path), false, "descendant side session removed with parent");
+  assert.equal(await f.exists(sideNestedSubagent.path), false, "nested descendant removed");
+  assert.ok(f.entities[1].sessionIds.includes("rewind-1"), "rewind session must NOT be deleted with source");
+});
+
+test("host projection cache (DSH 0.3.0-rc.1 without coldSnapshot/cachedSnapshot): live write, cold delete, and boot stale invalidation", async (t) => {
+  const writeCalls = [];
+  const tableData = new Map();
+  const deletedKeys = [];
+
+  const projectionCache = {
+    async write(session) { writeCalls.push(session.id); },
+    requireTable() {
+      return {
+        get: (id) => tableData.get(id),
+        async delete(id) { deletedKeys.push(id); tableData.delete(id); },
+      };
+    },
+  };
+  const sessionProjections = {
+    getProjectionsFromCache(header) {
+      return tableData.get(header.id);
+    },
+  };
+
+  const f = await createHostFixture(t, {
+    services: { sessionProjectionCache: projectionCache, sessionProjections },
+  });
+
+  // 1. Stale & fresh cold cache records for boot sweep
+  const stale = await f.stage({
+    id: "stale-cold",
+    events: [{ seq: 0, type: "session/title" }, { seq: 1, type: "turn/start" }, { seq: 2, type: "turn/end" }],
+  });
+  const fresh = await f.stage({
+    id: "fresh-cold",
+    events: [{ seq: 0, type: "session/title" }, { seq: 1, type: "turn/start" }],
+  });
+  tableData.set("stale-cold", { asOfSeq: 0, values: {} });
+  tableData.set("fresh-cold", { asOfSeq: 1, values: {} });
+
+  // 2. Cold session to move after boot
+  const coldMove = await f.stage({ id: "cold-move" });
+  tableData.set("cold-move", { asOfSeq: 0, values: {} });
+
+  // 3. Live session to move (workingDirectory "not-needed", should still call cache.write ONCE)
+  const liveHeader = { id: "live-move", cwd: f.ws1Path, version: 4, isSeeded: false, agentPreset: "p1", origin: "user", blank: false };
+  await f.stage({ id: "live-move", header: liveHeader });
+  f.liveSessions.set("live-move", { id: "live-move", header: liveHeader, events: [], append() {} });
+  f.liveWriters.set("live-move", { header: liveHeader });
+
+  await f.plugin.boot();
+  assert.ok(deletedKeys.includes("stale-cold"), "boot sweep deletes stale cache record when recordSeq < logSeq");
+  assert.ok(!deletedKeys.includes("fresh-cold"), "boot sweep preserves up-to-date cache record");
+
+  // Cold move invalidates stale cache entry via table.delete
+  deletedKeys.length = 0;
+  const coldMoveRes = await f.plugin.request("/move", { sessionId: "cold-move", targetWorkspaceId: "ws2" });
+  assert.equal(coldMoveRes.status, 200);
+  assert.equal(coldMoveRes.data.result.moved, true);
+  assert.deepEqual(deletedKeys, ["cold-move"], "cold move on 0.3.0-rc.1 deletes old projection cache entry");
+  assert.equal(await f.exists(coldMove.path), false);
+
+  // Live move syncs via cache.write(liveSession) exactly once
+  writeCalls.length = 0;
+  const liveMoveRes = await f.plugin.request("/move", { sessionId: "live-move", targetWorkspaceId: "ws2" });
+  assert.equal(liveMoveRes.status, 200);
+  assert.equal(liveMoveRes.data.result.moved, true);
+  assert.deepEqual(writeCalls, ["live-move"], "live move on 0.3.0-rc.1 writes live projection cache once");
+});
+
+test("host SQLite persistence guards: skips .segments during scan and fails closed on SQLite delete/migrate", async (t) => {
+  const sqliteStatMap = new Map([["sqlite-s1", { id: "sqlite-s1", sizeBytes: 1200 }]]);
+  const f = await createHostFixture(t, {
+    omitLocate: true,
+    stat: async (id) => sqliteStatMap.get(id),
+  });
+  f.headersList.push({ id: "sqlite-s1", cwd: f.ws1Path, version: 4, origin: "user", blank: false });
+  await f.entities[0].attachSession("sqlite-s1");
+
+  // Stage experimental SQLite .segments directory (contains .sqlite and helper files, NOT session dirs)
+  const segmentsDir = join(f.home, "sessions", ".segments");
+  await fs.mkdir(segmentsDir, { recursive: true });
+  await fs.writeFile(join(segmentsDir, "sessions.sqlite"), "SQLite format 3\0");
+
+  // 1. delete-preview must not treat .segments as a broken session directory
+  const preview = await f.plugin.request("/delete-preview?sessionId=sqlite-s1", null, "GET");
+  assert.equal(preview.status, 200, ".segments must be ignored during header scan");
+
+  // 2. delete fails closed BEFORE detaching workspace membership
+  const delRes = await f.plugin.confirmedDelete("/delete", { sessionId: "sqlite-s1" });
+  assert.equal(delRes.status, 500);
+  assert.equal(delRes.data.code, "sqlite-delete-unsupported");
+  assert.ok(f.entities[0].sessionIds.includes("sqlite-s1"), "fail-closed SQLite guard must not detach workspace membership");
+
+  // 3. cold preset-migrate fails closed with sqlite-migrate-unsupported
+  const migRes = await f.plugin.request("/preset-migrate", { sessionId: "sqlite-s1", toPreset: "p2" });
+  assert.equal(migRes.status, 500);
+  assert.equal(migRes.data.code, "sqlite-migrate-unsupported");
+});
+
+test("client DSH 0.3.0-rc.1 adaptations: side hidden, rewind kept, useSessionStatus badges, useTheme, openSession onMove/onMigrate, icon.svg", async (t) => {
+  const scheduledTimers = [];
+  const app = mountClient({
+    language: "zh",
+    current: "u1",
+    setTimeout: (fn, ms) => {
+      scheduledTimers.push({ fn, ms });
+      return scheduledTimers.length;
+    },
+    clearTimeout: () => {},
+    customFetch: async (rawUrl) => {
+      if (rawUrl === "/session-manager/api/move") {
+        return { ok: true, status: 200, json: async () => ({ ok: true, result: { moved: true } }) };
+      }
+      return undefined;
+    },
+    sessions: [
+      { id: "u1", displayTitle: "主对话", updatedAt: 400 },
+      { id: "side-1", displayTitle: "Side Note", origin: "side", parentSession: "u1", updatedAt: 900 },
+      { id: "rewind-1", displayTitle: "撤回重开", origin: "rewind", parentSession: "u1", updatedAt: 300 },
+      { id: "u2", displayTitle: "运行等待中", updatedAt: 200 },
+      { id: "u3", displayTitle: "失败未读", updatedAt: 100 },
+    ],
+    workspaces: [{ id: "ws1", title: "WS1", path: "/ws1", sessionIds: ["u1", "rewind-1", "u2", "u3"] }],
+  });
+  t.after(() => app.dispose());
+  await app.flush();
+
+  // 1. origin: "side" is filtered out, while origin: "rewind" stays visible
+  assert.deepEqual(app.rowIds(), ["u1", "rewind-1", "u2", "u3"]);
+  assert.equal(app.rowIds().includes("side-1"), false);
+
+  // 2. CSS contains [data-slot="sidebar.footer.action"] selector for DSH 0.3.0 list-item-roots & /client subpath check
+  assert.match(CLIENT_CSS, /\[data-slot="sidebar\.footer\.action"\]:has\(\.sm-footerBtn-wide\)/);
+  assert.match(CLIENT_SRC, /require\("@deepseek-ai\/dsh-client-ui-primitives\/client"\)/);
+
+  // 3. Package manifest icon.svg exists and is wired in package.json
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.version, "0.8.0");
+  assert.equal(pkg.icon, "./icon.svg");
+  assert.ok(existsSync(new URL("../icon.svg", import.meta.url)));
+
+  // 4. useSessionStatus drives pendingInteraction, completionFailed, completionUnread dot & running state
+  const footerSlot = app.registered.get("session-manager-footer");
+  const statusMap = new Map([
+    ["u1", { running: false, completionUnread: true, completionFailed: false }], // current session suppresses unread dot
+    ["u2", { running: true, pendingInteraction: "approval", completionUnread: false, completionFailed: false }],
+    ["u3", { running: false, completionUnread: true, completionFailed: true }],
+    ["rewind-1", { running: false, completionUnread: true, completionFailed: false }],
+  ]);
+  const statusHost = app.mountComponent(footerSlot.component, {
+    ...footerSlot.options.inject(),
+    t: app.t,
+    useSessions: (sel) => sel({
+      ids: ["u1", "rewind-1", "u2", "u3"],
+      current: "u1",
+      byId: {
+        u1: { id: "u1", displayTitle: "主对话", updatedAt: 400 },
+        "rewind-1": { id: "rewind-1", displayTitle: "撤回重开", origin: "rewind", updatedAt: 300 },
+        u2: { id: "u2", displayTitle: "运行等待中", updatedAt: 200 },
+        u3: { id: "u3", displayTitle: "失败未读", updatedAt: 100 },
+      },
+    }),
+    useWorkspaces: (sel) => sel({ items: [], archivedSessionIds: [] }),
+    useSessionStatus: (sel) => sel(statusMap),
+    wide: true,
+  });
+  const spNode = nodes(statusHost.tree, (n) => typeof n.type === "function" && n.type.prototype?.render)[0];
+  const innerEl = new spNode.type(spNode.props).render();
+  const innerHost = app.mountComponent(innerEl.type, innerEl.props);
+  t.after(() => { innerHost.dispose(); statusHost.dispose(); });
+
+  const u2Row = nodes(innerHost.tree, (n) => n.props?.["data-session-id"] === "u2")[0];
+  const u3Row = nodes(innerHost.tree, (n) => n.props?.["data-session-id"] === "u3")[0];
+  const rewindRow = nodes(innerHost.tree, (n) => n.props?.["data-session-id"] === "rewind-1")[0];
+  const u1Row = nodes(innerHost.tree, (n) => n.props?.["data-session-id"] === "u1")[0];
+
+  assert.ok(nodes(u2Row, (n) => n.props?.className?.includes("sm-badgeRunning")).length === 1);
+  assert.ok(nodes(u2Row, (n) => n.props?.className?.includes("sm-badgePending")).length === 1);
+  assert.ok(nodes(u3Row, (n) => n.props?.className?.includes("sm-badgeFailed")).length === 1);
+  assert.ok(nodes(rewindRow, (n) => n.props?.className === "sm-unreadDot").length === 1);
+  assert.equal(nodes(u1Row, (n) => n.props?.className === "sm-unreadDot").length, 0, "current session omits unread dot");
+
+  // 5. useTheme standard prop applies data-sm-theme onto documentElement
+  const attrs = [];
+  app.document.documentElement.setAttribute = (k, v) => attrs.push([k, v]);
+  const themedHost = app.mountComponent(footerSlot.component, {
+    ...footerSlot.options.inject(),
+    t: app.t,
+    useTheme: (sel) => sel({ active: { colorScheme: "dark" } }),
+    wide: true,
+  });
+  themedHost.dispose();
+  assert.deepEqual(attrs[attrs.length - 1], ["data-sm-theme", "dark"]);
+
+  // 6. onMove and onMigrate reopen current session via uiWorkspace.openSession even when ctx.sessions.open is removed
+  delete app.ctx.sessions.open;
+  delete app.ctx.sessions.retain;
+  app.sessionOpenCalls.length = 0;
+  const liveActions = footerSlot.options.inject();
+  await liveActions.onMove("u1", "ws1");
+  assert.ok(app.sessionOpenCalls.includes("u1"), "onMove must reopen via uiWorkspace.openSession");
+  app.sessionOpenCalls.length = 0;
+  scheduledTimers.length = 0;
+  await liveActions.onMigrate("u1", "PresetB");
+  const migrateTimer = scheduledTimers.find((entry) => entry.ms === 250);
+  assert.ok(migrateTimer, "onMigrate schedules delayed refresh timer");
+  migrateTimer.fn();
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(app.sessionOpenCalls.includes("u1"), "onMigrate must reopen via uiWorkspace.openSession");
+});
+
+test("v0.8.0 UI polish: search clear button, segmented filter, SVG note/close icons, empty reset, settings toggle & version box", async (t) => {
+  const app = mountClient({
+    sessions: [
+      { id: "s1", displayTitle: "Alpha Session", updatedAt: 200 },
+      { id: "s2", displayTitle: "Beta Session", updatedAt: 100 },
+    ],
+    sessionAnnotations: {
+      s1: { note: "important note", tags: ["tag1"], priority: 3 },
+    },
+    current: "s1",
+  });
+  t.after(() => app.dispose());
+  await app.flush();
+
+  // 1. Segmented group wraps All / Active / Archived in Sessions tab
+  const seg = app.find((n) => n.props?.className === "sm-segmentedGroup")[0];
+  assert.ok(seg, "Sessions tab should group All / Active / Archived in .sm-segmentedGroup");
+  assert.equal(nodes(seg, (n) => n.type === "button").length, 3);
+
+  // 2. Search bar renders leading icon and working clear button when query non-empty
+  assert.ok(app.find((n) => n.props?.className === "sm-searchIcon").length >= 1);
+  assert.equal(app.find((n) => n.props?.className === "sm-searchClear").length, 0);
+  await app.change("搜索标题、ID、标签或备注", "NoMatchQuery");
+  const clearBtn = app.find((n) => n.props?.className === "sm-searchClear")[0];
+  assert.ok(clearBtn, "Search clear button appears when query is non-empty");
+
+  // 3. Empty filtered state renders icon and quick reset button
+  const emptyBox = app.find((n) => n.props?.className === "sm-empty")[0];
+  assert.ok(emptyBox);
+  assert.equal(nodes(emptyBox, (n) => n.props?.className === "sm-emptyIcon").length, 1);
+  const emptyReset = nodes(emptyBox, (n) => n.type === "button" && n.props?.className === "sm-emptyResetBtn")[0];
+  assert.ok(emptyReset, "Empty filtered state should provide reset button");
+  emptyReset.props.onClick();
+  await app.flush();
+  assert.deepEqual(app.rowIds(), ["s1", "s2"], "Empty reset button clears filters");
+
+  // 4. Row note button renders NoteIcon SVG instead of '✎'
+  const noteBtn = app.find((n) => n.props?.className === "sm-noteBadge")[0];
+  assert.ok(noteBtn);
+  assert.equal(nodes(noteBtn, (n) => n.type === "svg").length, 1);
+  assert.ok(!text(noteBtn).includes("✎"));
+
+  // 5. AnnotationDialog clear buttons use CloseIcon SVG instead of '✕'
+  await app.clickLabel("编辑标签、备注和优先级: Alpha Session");
+  const clearBtns = app.find((n) => typeof n.props?.className === "string" && n.props.className.includes("sm-fieldClear"));
+  assert.ok(clearBtns.length >= 2);
+  for (const btn of clearBtns) {
+    assert.ok(!text(btn).includes("\u2715"), "clear button must not use raw ✕ glyph");
+    assert.equal(nodes(btn, (n) => typeof n.type === "function" && n.type.name === "CloseIcon").length, 1);
+  }
+
+  // 6. Settings card wraps version rows in sm-settingsVersionBox, uses "侧边栏入口" label, and matches SmSwitch 34x19 GPU transform animation
+  const { SessionManagerSettingsCard } = app.exports;
+  const sHost = app.mountComponent(SessionManagerSettingsCard, { t: app.t });
+  t.after(() => sHost.dispose());
+  const versionBox = sHost.findAll((n) => n.props?.className === "sm-settingsVersionBox");
+  assert.equal(versionBox.length, 1, "Settings version rows must be grouped inside .sm-settingsVersionBox");
+  const checkboxes = sHost.findAll((n) => n.type === "input" && n.props?.type === "checkbox");
+  assert.equal(checkboxes.length, 2);
+  assert.equal(app.t("settings.footerIconOnly"), "侧边栏入口");
+  assert.match(CLIENT_CSS, /\.sm-settingsCheckbox input\[type="checkbox"\]:checked::after\{transform:translateX\(15px\)\}/);
+  assert.match(CLIENT_CSS, /\.sm-switch\{position:relative;width:34px;height:19px;flex:0 0 34px;/);
+  assert.match(CLIENT_CSS, /\.sm-switchThumb\{[^}]*transition:transform \.18s cubic-bezier\(\.4,0,\.2,1\)/);
+  assert.match(CLIENT_CSS, /\.sm-switchChecked \.sm-switchThumb\{transform:translateX\(15px\)\}/);
+
+  // 7. Favorite (star) and Review Later (clock) both render unified outline --sm-accent SVGs when active
+  await app.clickLabel("收藏会话: Alpha Session");
+  await app.clickLabel("标记待回看: Alpha Session");
+  const favBtn = app.control("取消收藏: Alpha Session");
+  const revBtn = app.control("取消待回看: Alpha Session");
+  const favSvg = nodes(favBtn, (n) => n.type === "svg")[0];
+  const revSvg = nodes(revBtn, (n) => n.type === "svg")[0];
+  assert.equal(favSvg.props.fill, "none", "active star uses unified outline fill='none'");
+  assert.equal(favSvg.props.stroke, "var(--sm-accent)", "active star uses unified --sm-accent stroke");
+  assert.equal(revSvg.props.fill, "none", "active clock uses unified outline fill='none'");
+  assert.equal(revSvg.props.stroke, "var(--sm-accent)", "active clock uses unified --sm-accent stroke");
+});

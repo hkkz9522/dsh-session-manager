@@ -331,7 +331,7 @@ test("panel: view filters precede the bulk-mode and selection controls", async t
   assert.equal(markFilters.length, 1);
   const btns = nodes(markFilters[0], n => n.type === "button");
   const labels = btns.map(b => text(b));
-  assert.deepEqual(labels, ["全部", "未归档", "已归档", "运行状态", "★ 收藏", "◷ 待回看", "退出批量处理", "全选筛选", "清空选择"]);
+  assert.deepEqual(labels, ["全部", "未归档", "已归档", "运行状态", "收藏", "待回看", "退出批量处理", "全选筛选", "清空选择"]);
 });
 
 test("panel: BulkActionBar no longer contains 全选当前筛选 / 清空筛选 buttons (moved up)", async t => {
@@ -375,7 +375,9 @@ test("panel: toolbar has two button groups on row 1 and count+reset on row 2", a
   const groups = nodes(markFilters[0], n => n.props && n.props.className === "sm-markFiltersGroup");
   assert.equal(groups.length, 2, "sm-markFilters must contain exactly two sm-markFiltersGroup children (filter group + bulk-controls group)");
   const group1Buttons = nodes(groups[0], n => n.type === "button");
-  assert.deepEqual(group1Buttons.map(text), ["全部", "未归档", "已归档", "运行状态", "★ 收藏", "◷ 待回看"]);
+  assert.deepEqual(group1Buttons.map(text), ["全部", "未归档", "已归档", "运行状态", "收藏", "待回看"]);
+  assert.equal(nodes(group1Buttons[4], n => n.type === "svg").length, 1, "收藏按钮应渲染 SVG 图标");
+  assert.equal(nodes(group1Buttons[5], n => n.type === "svg").length, 1, "待回看按钮应渲染 SVG 图标");
   // Spacer
   const spacer = nodes(markFilters[0], n => n.props && n.props.className === "sm-markFiltersSpacer");
   assert.equal(spacer.length, 1, "sm-markFiltersSpacer must sit between the two groups");

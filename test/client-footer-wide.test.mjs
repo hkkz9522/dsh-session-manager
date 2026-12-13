@@ -232,8 +232,8 @@ test("FooterAction multi-plugin compatibility: wide button coexists with other p
   }
 });
 
-// Issue #78: Icon-only compact footer mode in preferences
-test("FooterAction renders compact 36x36 icon-only button when footerIconOnly is enabled even in wide sidebar", async () => {
+// Issue #78: Icon-only compact footer mode in preferences (expanded compact keeps normal expanded icon size/position)
+test("FooterAction renders compact icon-only button matching wide icon size and position when footerIconOnly is enabled", async () => {
   const api = mountClient({
     wide: true,
     initialStorage: { "dsh-session-manager-footer-icon-only": "1" }
@@ -244,18 +244,25 @@ test("FooterAction renders compact 36x36 icon-only button when footerIconOnly is
 
     const btn = nodes(api.footerTree, node => node.type === "button" && node.props && node.props["aria-label"] === "会话与工作区")[0];
     assert.ok(btn, "expected footer button");
-    assert.ok(btn.props.className.includes("sm-footerBtn-rail"), "compact wide mode must use sm-footerBtn-rail");
+    assert.ok(btn.props.className.includes("sm-footerBtn-rail"), "compact wide mode keeps sm-footerBtn-rail");
+    assert.ok(btn.props.className.includes("sm-footerBtn-compact"), "compact wide mode applies sm-footerBtn-compact for expanded icon alignment");
     assert.ok(!btn.props.className.includes("sm-footerBtn-wide"), "compact wide mode must not trigger .sm-footerBtn-wide");
     assert.equal(btn.props.title, "会话与工作区", "compact button must expose hover title");
-    assert.equal(btn.props.children[0]?.props?.size, 18, "compact button must render 18px icon");
+    assert.equal(btn.props.children[0]?.props?.size, 16, "compact expanded button must keep 16px icon size matching normal mode");
     assert.equal(nodes([btn], n => n.props?.className === "sm-footerBtn-label").length, 0, "compact button must not render label span");
+    const compactCss = SRC.match(/\.sm-footerBtn-rail\.sm-footerBtn-compact\{([^}]+)\}/)?.[1] || "";
+    assert.match(compactCss, /height:34px/);
+    assert.match(compactCss, /margin:4px 0/);
+    assert.match(compactCss, /padding:0 calc\(var\(--dsh-sidebar-row-padding,12px\) - var\(--dsh-sidebar-paint-inset,3px\)\)/);
+    assert.match(compactCss, /border-inline:var\(--dsh-sidebar-paint-inset,3px\) solid transparent/);
 
-    // Flipping back to false live-updates FooterAction to wide card mode
+    // Flipping back to false live-updates FooterAction to wide card mode with identical 16px icon
     updateStore.setFooterIconOnly(false);
     await api.flush();
     assert.equal(api.localStorage.getItem("dsh-session-manager-footer-icon-only"), "0");
     const updatedBtn = nodes(api.footerTree, node => node.type === "button" && node.props && node.props["aria-label"] === "会话与工作区")[0];
     assert.ok(updatedBtn.props.className.includes("sm-footerBtn-wide"));
+    assert.ok(!updatedBtn.props.className.includes("sm-footerBtn-compact"));
     assert.equal(updatedBtn.props.children[0]?.props?.size, 16);
     assert.equal(nodes([updatedBtn], n => n.props?.className === "sm-footerBtn-label").length, 1);
   } finally {

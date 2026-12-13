@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.8.0 — 2026-12-13
+
+### DSH v0.3.0-rc.1 Compatibility & Integration
+
+- Handle `side` conversation origin (`origin: "side"`): hide side conversations from the session manager list, workspace auto-attachment, preset scan, and non-delete batch actions (`side-skip`), reject direct cross-workspace moves (`side-unsupported`), and include descendant side conversations alongside subagents during parent delete preview and cascade deletion — while preserving `rewind` sessions (`origin: "rewind"`) as normal visible, movable sessions.
+- Adapt to the DSH `0.3.0-rc.1` `SessionProjectionCache` API where `coldSnapshot()` and `cachedSnapshot()` were removed: sync live post-move projections with `cache.write(session)`, invalidate moved cold rows via `cache.requireTable().delete(sessionId)`, and detect/invalidate stale boot-time cache records via `ctx.sessionProjections.getProjectionsFromCache()` without opening logs for write, while retaining full DSH `0.2.x` compatibility.
+- Consume the optional `useSessionStatus` standard prop (`@deepseek-ai/dsh-client-ui-session-status`) in session rows and header actions to drive accurate live running state alongside badges/indicators for awaiting confirmation (`pendingInteraction`), failed completion (`completionFailed`), and unread completion (`completionUnread`), and consume the optional `useTheme` standard prop (`theme-standard-prop`) in footer and settings surfaces.
+- Adapt to DSH `0.3.0-rc.1` client changes: prefer `@deepseek-ai/dsh-client-ui-primitives/client` with safe root fallback, add `[data-slot="sidebar.footer.action"]` wrapping selectors for `list-item-roots` `[data-slot-item]` containers, fix `onMove` and `onMigrate` session re-activation to route through `uiWorkspace.openSession` instead of removed `ctx.sessions.open`, and ship a custom `icon.svg` declared in `package.json` for the Plugins page.
+- Add experimental SQLite session persistence safety guards: skip `<sessionsRoot>/.segments` during header scans and disk artifact fallback, and fail closed (`sqlite-delete-unsupported` / `sqlite-migrate-unsupported`) before detaching workspaces or mutating state when encountering non-JSONL sessions without `persistence.locate()`.
+
+### UI & Visual Polish
+
+- Upgrade the session and workspace search bars with an inline magnifying-glass SVG icon and a clean SVG clear button (hiding native WebKit cancel chrome).
+- Replace Unicode filter and note glyphs (`★`, `◷`, `✎`, `✕`) with crisp vector SVG icons (`HeaderStarIcon`, `HeaderClockIcon`, `NoteIcon`, `CloseIcon`), group the session All / Active / Archived filters in a sleek segmented control, and highlight active toggles with soft accent fills.
+- Reduce visual clutter on session rows by softening idle trailing action buttons (full contrast on hover/focus/active), toning down default `P3` priority pills, refining the active session highlight (`sm-rowCurrent` inset accent indicator), and adding a friendly empty-state icon with a one-click reset filters button.
+- Polish plugin preferences, footer & workspace controls: style checkbox preferences (`autoCheck`, `footerIconOnly`, labeled `侧边栏入口`) as pure-CSS toggle switches while preserving native checkbox semantics, unify workspace `SmSwitch` 34×19px GPU `transform` animation with optimistic visual transitions (keeping `SmSwitch` mounted while host saves are in flight, delaying the loading spinner by 300ms, and avoiding redundant DSH `workspaces.list` notifications), unify Favorite & Review Later active icons as `--sm-accent` outline strokes, keep expanded compact footer icons matched to normal expanded size (`16px`) and row position (`.sm-footerBtn-compact`), group version summary rows inside `sm-settingsVersionBox`, unify `8px` button radii and `0 16px 48px rgba(0,0,0,.25)` dialog elevation, and subtly refine `BulkActionBar` and `AnnotationDialog` spacing.
+
 ## 0.7.14 — 2026-12-11
 
 - Add a timeout, client-side abort cancellation, retry action, single-flight coalescing for concurrent header sweeps, fail-fast exit when `persistence.list()` errors, stat-validated disk header caching, event-loop yielding, and path/stage diagnostics for `/delete-preview` and `scanSessionHeaders` so a stalled or slow scan does not hang the confirmation dialog or stall other sessions indefinitely. [#79](https://github.com/hkkz9522/dsh-session-manager/issues/79)

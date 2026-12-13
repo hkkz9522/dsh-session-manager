@@ -53,7 +53,7 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 - **Settings Card**: Registered under DSH Settings (`settings.plugin.item`). Displays current version, latest version, inline check/update buttons, an auto-check toggle, and GitHub repository link.
 - **Install Source (Registry)**: Select between **npm official registry** (`registry.npmjs.org`, default) and **China mainland mirror** (`registry.npmmirror.com`) in the Settings Card. Check for updates and download packages directly from the selected registry.
 - **Dialog opacity**: A 50%–100% slider (5% steps, default 100%) with a "Reset to default" button in the Settings Card's preferences section. Adjusts the background fill opacity of plugin dialogs in real time while keeping text, buttons, inputs, tags, and borders fully opaque.
-- **Sidebar footer entry**: Toggle **Icon-only compact mode** in the Settings Card's preferences section to show only the 36×36 icon button (with hover tooltip) even when the sidebar is expanded, saving vertical footer space.
+- **Sidebar footer entry**: Toggle **Icon-only compact mode** in the Settings Card's preferences section to show an icon-only button matching the normal expanded icon size and row alignment (with hover tooltip) even when the sidebar is expanded, saving vertical footer space.
 - **Theme**: Automatically follows the active DSH theme (including third-party theme plugins). Dialogs, settings cards, title-bar buttons, menus, inputs, and all other UI elements seamlessly adapt to light and dark themes.
 - **Filter, sort, and annotation dropdowns** stay within the visible viewport.
 
@@ -138,7 +138,7 @@ After changing plugin dependencies, `package.json`, bundle configuration, or oth
 - **Deletion is permanent**, so the UI always asks for confirmation. The API checks the session ID, directory boundary and artifact header before deletion; traversal, symlinks and junctions are refused.
 - Move and preset migration keep the live session / agent alive; only deletion cancels and disposes the session. Move updates the stored `cwd` and the existing live writer's header.
 - Moves preserve DSH's persistent POSIX `session.lock`. The destination uses a hard link to the same inode, and the old directory can remain with just this lock. A busy cold-session lease, a different destination lock, or an unexpected source file such as a backup stops the move.
-- The management list hides subagent sessions and the move API rejects them. Blank sessions without a persisted artifact cannot be moved.
+- The management list hides subagent and side conversations (`origin: "subagent" | "side"`), while the move API rejects them (and cascading deletion cleans up descendant subagent/side sessions together with their parent). Rewind sessions (`origin: "rewind"`) remain normal visible sessions and are not cascade-deleted with an archived source. Blank sessions without a persisted artifact cannot be moved.
 - Cold rewrites preserve the artifact's stored format (V1 / V2 / V3 / V4 are all readable; the plugin never forces an upgrade). Moves and rewrites refuse corrupt / truncated Zstd logs or JSONL logs with incomplete final lines instead of publishing partial history.
 - Preset migration separates backup, publication and rollback. If rollback fails, recovery files are retained and their paths are included in the error; do not remove them.
 - If workspace rollback or restore stops partway, workspace management lists the remaining session IDs. Choose **Retry restore** to resume. If the host cannot confirm saving the record, choose **Retry save** in the same client to resend the record without repeating session commands.
@@ -154,6 +154,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **v0.3.0-rc.1** | `0.8.0` | Desktop |
 | **v0.2.2-rc.5** | `0.7.14`, `0.7.13`, `0.7.12`, `0.7.11`, `0.7.10`, `0.7.9` | Desktop |
 | **v0.2.2-rc.3** | `0.7.8`, `0.7.7` | Desktop |
 | **v0.2.2-rc.1** | `0.7.6` | Desktop |
@@ -168,7 +169,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 | **v0.1.2-rc.1** | `0.4.0` | Web UI |
 | **v0.1.0-rc.7** | `0.1.2`, `0.1.1`, `0.1.0` | Web UI |
 
-When using a standalone DSH CLI/runtime, Node.js 22.15+ (22.x) or 24+ is required for built-in Zstd support. The official Desktop app ships and manages its matching runtime separately.
+When using a standalone DSH CLI/runtime, Node.js 24.22.3+ is required for DSH v0.3.0-rc.1 (DSH 0.2.x works with Node.js 22.15+ or 24+). The official Desktop app ships and manages its matching runtime separately.
 
 This is a Cordis plugin and declares `@deepseek-ai/cordis: ">=4.0.0-rc <5"` as its peer dependency.
 
