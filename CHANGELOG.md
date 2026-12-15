@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.8.1 — 2026-12-15
+
+### DSH v0.3.0-rc.2 Compatibility & Preset Migration Fix
+
+- Verified compatibility with **DeepSeek Harness v0.3.0-rc.2** (Computer Use moved from experimental to built-in plugin list, `cua-mcp` template, legacy `agents` config tolerance in `dsh-agent-loop`, session panel fold budget fix; no breaking plugin Host/Client contract changes).
+- **Fix live Agent preset migration (Issue #81)**: `migratePreset()` previously checked only legacy `persistence.coordinator`, treating handle-based DSH `0.2.x+` / `0.3.x` runtimes as unconditionally stale, bypassing `agentPresets.recompose()`, and rewriting the disk artifact out-of-band so preset switches appeared to require a DSH restart. Live sessions now recompose idle Agents in place via `presets.recompose(liveAgent.ctx, toPreset)` (without swallowing failures) before logging `agent-preset/selected`, flushing, and calling `cache.write(liveSession)`; cold rewrite fallback now runs only when a legacy coordinator or `liveWriter.header.cwd` is genuinely stale, rolls back `recompose` if log persistence fails, syncs cold projection cache invalidation via `table.delete(sessionId)`, and honestly sets `restartRequired: true` if an active Agent's runtime cannot recompose in place.
+- **Concise preset migration UI hint & restart notice**: Added `.sm-migrateHint` (`zh`/`en`/`ru`) inside single and bulk preset migration dialogs explaining next-turn effect, preserved chat context, and plugin-state restart caveats, and surface an explicit `restartRequired` alert when a host lacks in-place recomposition.
+
 ## 0.8.0 — 2026-12-13
 
 ### DSH v0.3.0-rc.1 Compatibility & Integration

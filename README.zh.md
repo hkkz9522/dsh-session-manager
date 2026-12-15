@@ -23,7 +23,7 @@ Web UI 与 Desktop 共用本插件的 Host 与客户端功能，具体安装方�
 - **投影缓存清理**：删除会话时同时清理其 checkpoint 与旧版聚合缓存条目，覆盖批量删除和级联子智能体删除，并阻止已删生命周期的延迟写回。清理失败会返回警告，不会撤销已完成的会话删除。DSH 根目录可使用 Junction 或符号链接，缓存内部路径的链接仍受限制。
 - **归档 / 移出归档**：把会话移出或移回主列表，保留会话历史；关联的 Git 工作树可能按 DSH 设置被清理。
 - **移动至工作区**：跨工作区移动时保留历史、标题、归档状态和派生会话关系，同时把 `cwd` 重写为目标工作区，实时同步活动 Agent 的运行时 `workingDirectory` 投影，并就地更新 live writer 的 header，使挂起的工具调用继续落到新路径。若会话的 `cwd` 本来就等于目标工作区、只是归属未登记，则只补全归属记录，不改写 `cwd`、不重写或移动工件、不重启会话。
-- **迁移 Agent 预设**：原预设被改名或删除导致会话无法恢复时，可修复该会话。迁移会就地重写最后一条 `agent-preset/selected` 事件（若从未记录则修改会话 header），不改动历史消息。
+- **迁移 Agent 预设**：闲置活跃会话会原地重组合 Agent 预设并在下一轮立即生效（同时弹窗简短提示已有历史上下文会保留、部分插件状态需重启 DSH 才完全生效；若宿主无法原地重组合会提示重启）；冷会话则就地更新最后一条 `agent-preset/selected` 事件（若从未记录则修改 header）并失效投影缓存，不改动历史消息。可用于修复原预设被改名或删除导致无法恢复的会话，或在不重启的情况下切换预设。
 - 预设候选项准备完成后再显示迁移窗口。准备期间按钮显示忙碌状态，再次点击可取消；准备失败会在面板提示，支持重试。
 - 仅允许在会话空闲时切换预设。运行中需先停止任务或等待本轮结束，不会将切换排队到下一轮。
 - **Git Worktree**：有关联记录或使用 Git 间接目录的会话会被拒绝跨工作区移动。归档遵循 DSH 的工作树清理设置；删除会话不会删除项目目录、Git 工作树或分支。 [DSH 工作树归档指南](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/docs/upgrade-guide/v0.2.2-rc.1/archive-worktrees/guide.zh.md)
@@ -154,6 +154,7 @@ dsh plugin --profile web add <本仓库路径>
 
 | DeepSeek Harness (DSH) | dsh-session-manager | 环境 |
 | :--- | :--- | :--- |
+| **v0.3.0-rc.2** | `0.8.1` | Desktop |
 | **v0.3.0-rc.1** | `0.8.0` | Desktop |
 | **v0.2.2-rc.5** | `0.7.14`, `0.7.13`, `0.7.12`, `0.7.11`, `0.7.10`, `0.7.9` | Desktop |
 | **v0.2.2-rc.3** | `0.7.8`, `0.7.7` | Desktop |
@@ -169,7 +170,7 @@ dsh plugin --profile web add <本仓库路径>
 | **v0.1.2-rc.1** | `0.4.0` | Web UI |
 | **v0.1.0-rc.7** | `0.1.2`, `0.1.1`, `0.1.0` | Web UI |
 
-使用独立 DSH CLI / runtime 时，DSH v0.3.0-rc.1 需要 Node.js 24.22.3+（DSH 0.2.x 可使用 Node.js 22.15+ 或 24+）。官方 Desktop 客户端单独携带并管理与其版本匹配的 runtime。
+使用独立 DSH CLI / runtime 时，DSH v0.3.0-rc.1+ 需要 Node.js 24.22.3+（DSH 0.2.x 可使用 Node.js 22.15+ 或 24+）。官方 Desktop 客户端单独携带并管理与其版本匹配的 runtime。
 
 本插件是 Cordis 插件，peer dependency 为 `@deepseek-ai/cordis: ">=4.0.0-rc <5"`。
 

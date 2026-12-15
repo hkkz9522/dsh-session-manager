@@ -23,7 +23,7 @@ The Web UI and Desktop app share the same plugin Host/client functionality; envi
 - **Projection cache cleanup**: session deletion also removes its checkpoint and retained legacy cache entry, including cascaded subagents and batch deletion. Delayed writes from the deleted lifecycle are blocked. Cleanup failures are reported as warnings; they do not undo session deletion. The configured DSH home may be a junction or symbolic link; links inside cache paths remain restricted.
 - **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings.
 - **Move to workspace** keeps history, title, archive state and derived-session relationships intact, rewrites the session's `cwd` to the target workspace, synchronizes the runtime `workingDirectory` projection for active agents, and updates the live writer's header in place so any pending tool calls keep landing on the new path. When the session's `cwd` already equals the target workspace path but its membership was never recorded, only the missing membership is repaired: no `cwd` rewrite, no artifact rewrite or move, and no session restart.
-- **Migrate Agent preset** rewrites the latest `agent-preset/selected` event (or the session header if no such event exists) so a session whose preset was renamed or removed can resume. Message history is never altered.
+- **Migrate Agent preset** recomposes an idle live Agent's preset in place so the new tools take effect on the next turn without restarting DSH (while noting in the dialog that existing chat context is preserved and some plugin state may still require restarting DSH; if the host cannot recompose in place, it alerts cleanly), rewrites cold artifacts' latest `agent-preset/selected` event (or header if absent), and invalidates stale projection caches without modifying chat history.
 - The preset dialog opens with its choices ready. The action button indicates preparation; click it again to cancel. Preparation failures appear in the panel and can be retried.
 - Presets can be switched only while the session is idle. Stop the task or wait for the current turn to finish before switching; no change is queued for a later turn.
 - **Git Worktree**: cross-workspace moves are refused when a session has a recorded Worktree association or uses a Git indirection directory. Archiving follows DSH's Worktree cleanup settings. Deleting a session does not remove project directories, Git worktrees, or branches. [DSH worktree archive guide](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/docs/upgrade-guide/v0.2.2-rc.1/archive-worktrees/guide.md)
@@ -154,6 +154,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **v0.3.0-rc.2** | `0.8.1` | Desktop |
 | **v0.3.0-rc.1** | `0.8.0` | Desktop |
 | **v0.2.2-rc.5** | `0.7.14`, `0.7.13`, `0.7.12`, `0.7.11`, `0.7.10`, `0.7.9` | Desktop |
 | **v0.2.2-rc.3** | `0.7.8`, `0.7.7` | Desktop |
@@ -169,7 +170,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 | **v0.1.2-rc.1** | `0.4.0` | Web UI |
 | **v0.1.0-rc.7** | `0.1.2`, `0.1.1`, `0.1.0` | Web UI |
 
-When using a standalone DSH CLI/runtime, Node.js 24.22.3+ is required for DSH v0.3.0-rc.1 (DSH 0.2.x works with Node.js 22.15+ or 24+). The official Desktop app ships and manages its matching runtime separately.
+When using a standalone DSH CLI/runtime, Node.js 24.22.3+ is required for DSH v0.3.0-rc.1+ (DSH 0.2.x works with Node.js 22.15+ or 24+). The official Desktop app ships and manages its matching runtime separately.
 
 This is a Cordis plugin and declares `@deepseek-ai/cordis: ">=4.0.0-rc <5"` as its peer dependency.
 

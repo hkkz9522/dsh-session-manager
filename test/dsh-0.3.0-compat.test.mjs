@@ -138,7 +138,7 @@ async function createHostFixture(t, options = {}) {
     return { header, path };
   }
 
-  return { home, ws1Path, ws2Path, entities, registry, persistence, liveWriters, liveSessions, services, headersList, plugin, stage, exists: async (p) => { try { await fs.access(p); return true; } catch { return false; } } };
+  return { home, ws1Path, ws2Path, entities, registry, persistence, liveWriters, liveSessions, liveAgents, ctx, services, headersList, plugin, stage, exists: async (p) => { try { await fs.access(p); return true; } catch { return false; } } };
 }
 
 test("host origin 'side' vs 'rewind': side hidden/non-movable/cascade-deleted, rewind preserved as ordinary session", async (t) => {
@@ -329,9 +329,10 @@ test("client DSH 0.3.0-rc.1 adaptations: side hidden, rewind kept, useSessionSta
   assert.match(CLIENT_CSS, /\[data-slot="sidebar\.footer\.action"\]:has\(\.sm-footerBtn-wide\)/);
   assert.match(CLIENT_SRC, /require\("@deepseek-ai\/dsh-client-ui-primitives\/client"\)/);
 
-  // 3. Package manifest icon.svg exists and is wired in package.json
+  // 3. Package manifest icon.svg exists and matches CURRENT_VERSION 0.8.1
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.8.0");
+  assert.equal(pkg.version, "0.8.1");
+  assert.match(CLIENT_SRC, /const CURRENT_VERSION = "0\.8\.1";/);
   assert.equal(pkg.icon, "./icon.svg");
   assert.ok(existsSync(new URL("../icon.svg", import.meta.url)));
 
@@ -482,4 +483,306 @@ test("v0.8.0 UI polish: search clear button, segmented filter, SVG note/close ic
   assert.equal(favSvg.props.stroke, "var(--sm-accent)", "active star uses unified --sm-accent stroke");
   assert.equal(revSvg.props.fill, "none", "active clock uses unified outline fill='none'");
   assert.equal(revSvg.props.stroke, "var(--sm-accent)", "active clock uses unified --sm-accent stroke");
+});
+
+test("v0.8.1 host live preset migration (Issue #81): handle-based runtime recomposes without cold rewrite, fails atomically, handles drift & cache", async (t) => {
+  // Case 1 & 4: Normal handle-based live migration (no persistence.coordinator) + drifted session
+  {
+    const order = [];
+    let currentComposed = "p1";
+    const cacheWrites = [];
+    const f = await createHostFixture(t, {
+      services: {
+        agentPresets: {
+          list: async () => [{ id: "p1" }, { id: "p2" }],
+          composedPreset: () => currentComposed,
+          presetForSession: (s) => {
+            const ev = [...(s.events || [])].reverse().find((e) => e.type === "agent-preset/selected");
+            return ev ? ev.data.agentPreset : (s.header?.agentPreset ?? null);
+          },
+          recompose: async (_agentCtx, id) => {
+            order.push(`recompose:${id}`);
+            currentComposed = id;
+            return { id };
+          },
+        },
+        sessionProjectionCache: {
+          write: async (s) => {
+            order.push(`cache.write:${s.id}`);
+            cacheWrites.push(s.id);
+          },
+        },
+      },
+    });
+    const staged = await f.stage({ id: "live-1" });
+    const originalBytes = await fs.readFile(staged.path);
+    const liveSession = {
+      id: "live-1",
+      header: { ...staged.header },
+      events: [{ type: "user/message", seq: 0, data: { content: "hi" } }],
+      append(type, data) {
+        order.push(`append:${type}:${data?.agentPreset}`);
+        this.events.push({ type, seq: this.events.length, data });
+      },
+    };
+    f.liveSessions.set("live-1", liveSession);
+    f.liveWriters.set("live-1", { header: { ...staged.header }, access: "write" });
+    f.liveAgents.set("live-1", { id: "live-1", status: "idle", ctx: { scope: "agent" }, async runMaintenance(fn) { return fn(); } });
+    f.ctx.sessions.flush = async (s) => { order.push(`flush:${s.id}`); };
+
+    const res = await f.plugin.request("/preset-migrate", { sessionId: "live-1", toPreset: "p2" });
+    assert.equal(res.status, 200, res.data?.error);
+    assert.deepEqual(res.data.result, {
+      sessionId: "live-1",
+      migrated: true,
+      oldPreset: "p1",
+      newPreset: "p2",
+      recomposed: true,
+      restartRequired: false,
+    });
+    assert.deepEqual(order, ["recompose:p2", "append:agent-preset/selected:p2", "flush:live-1", "cache.write:live-1"]);
+    assert.deepEqual(cacheWrites, ["live-1"]);
+    // Must not bypass JsonlSessionHandle via out-of-band cold disk rewrite
+    assert.deepEqual(await fs.readFile(staged.path), originalBytes);
+
+    // Drifted session: log already says p2, but live Agent drifted back to p1 -> recomposes without duplicate append
+    order.length = 0;
+    currentComposed = "p1";
+    const driftRes = await f.plugin.request("/preset-migrate", { sessionId: "live-1", toPreset: "p2" });
+    assert.equal(driftRes.status, 200);
+    assert.equal(driftRes.data.result.migrated, true);
+    assert.equal(driftRes.data.result.recomposed, true);
+    assert.equal(driftRes.data.result.restartRequired, false);
+    assert.deepEqual(order, ["recompose:p2"]);
+  }
+
+  // Case 2: Recompose failure rejects 500 without appending agent-preset/selected or flushing
+  {
+    let appended = 0;
+    let flushed = 0;
+    const f = await createHostFixture(t, {
+      services: {
+        agentPresets: {
+          list: async () => [{ id: "p1" }, { id: "p2" }],
+          composedPreset: () => "p1",
+          recompose: async () => { throw new Error("recompose boom"); },
+        },
+      },
+    });
+    const staged = await f.stage({ id: "live-fail-recompose" });
+    f.liveSessions.set("live-fail-recompose", {
+      id: "live-fail-recompose",
+      header: { ...staged.header },
+      events: [],
+      append() { appended++; },
+    });
+    f.liveAgents.set("live-fail-recompose", { id: "live-fail-recompose", status: "idle", ctx: {} });
+    f.ctx.sessions.flush = async () => { flushed++; };
+
+    const res = await f.plugin.request("/preset-migrate", { sessionId: "live-fail-recompose", toPreset: "p2" });
+    assert.equal(res.status, 500);
+    assert.match(res.data.error, /recompose boom/);
+    assert.equal(appended, 0);
+    assert.equal(flushed, 0);
+  }
+
+  // Case 3: Flush/append failure rolls back recompose to composedBefore
+  {
+    const recomposes = [];
+    const f = await createHostFixture(t, {
+      services: {
+        agentPresets: {
+          list: async () => [{ id: "p1" }, { id: "p2" }],
+          composedPreset: () => "p1",
+          recompose: async (_ctx, id) => { recomposes.push(id); return { id }; },
+        },
+      },
+    });
+    const staged = await f.stage({ id: "live-fail-flush" });
+    f.liveSessions.set("live-fail-flush", {
+      id: "live-fail-flush",
+      header: { ...staged.header },
+      events: [],
+      append() {},
+    });
+    f.liveAgents.set("live-fail-flush", { id: "live-fail-flush", status: "idle", ctx: {} });
+    f.ctx.sessions.flush = async () => { throw new Error("flush io failure"); };
+
+    const res = await f.plugin.request("/preset-migrate", { sessionId: "live-fail-flush", toPreset: "p2" });
+    assert.equal(res.status, 500);
+    assert.match(res.data.error, /flush io failure/);
+    assert.deepEqual(recomposes, ["p2", "p1"]);
+  }
+
+  // Case 5: Host with liveAgent but without presets.recompose reports restartRequired: true
+  {
+    const f = await createHostFixture(t, {
+      services: {
+        agentPresets: {
+          list: async () => [{ id: "p1" }, { id: "p2" }],
+        },
+      },
+    });
+    const staged = await f.stage({ id: "live-no-recompose" });
+    const events = [];
+    f.liveSessions.set("live-no-recompose", {
+      id: "live-no-recompose",
+      header: { ...staged.header },
+      events,
+      append(type, data) { events.push({ type, data }); },
+    });
+    f.liveAgents.set("live-no-recompose", { id: "live-no-recompose", status: "idle", ctx: {} });
+
+    const res = await f.plugin.request("/preset-migrate", { sessionId: "live-no-recompose", toPreset: "p2" });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.result.recomposed, false);
+    assert.equal(res.data.result.restartRequired, true);
+    assert.equal(events.length, 1);
+  }
+
+  // Case 6 & 7: Stale liveWriter fallback cold path still recomposes, and cold migration invalidates table cache
+  {
+    const recomposes = [];
+    const deletedCacheIds = [];
+    const f = await createHostFixture(t, {
+      services: {
+        agentPresets: {
+          list: async () => [{ id: "p1" }, { id: "p2" }],
+          composedPreset: () => "p1",
+          recompose: async (_ctx, id) => { recomposes.push(id); return { id }; },
+        },
+        sessionProjectionCache: {
+          requireTable: () => ({ delete: async (id) => { deletedCacheIds.push(id); } }),
+        },
+      },
+    });
+    const liveStaged = await f.stage({ id: "writer-stale", cwd: f.ws2Path });
+    f.liveSessions.set("writer-stale", {
+      id: "writer-stale",
+      header: { ...liveStaged.header, cwd: f.ws2Path },
+      events: [],
+      append() {},
+    });
+    f.liveWriters.set("writer-stale", { header: { ...liveStaged.header, cwd: f.ws1Path }, access: "write" });
+    f.liveAgents.set("writer-stale", { id: "writer-stale", status: "idle", ctx: {} });
+
+    const staleRes = await f.plugin.request("/preset-migrate", { sessionId: "writer-stale", toPreset: "p2" });
+    assert.equal(staleRes.status, 200);
+    assert.equal(staleRes.data.result.recomposed, true);
+    assert.equal(staleRes.data.result.restartRequired, false);
+    assert.deepEqual(recomposes, ["p2"]);
+
+    // Legacy coordinator stale check still works too
+    f.persistence.coordinator = { states: new Map([["coord-stale", { meta: { cwd: f.ws1Path } }]]) };
+    const coordStaged = await f.stage({ id: "coord-stale", cwd: f.ws2Path });
+    f.liveSessions.set("coord-stale", {
+      id: "coord-stale",
+      header: { ...coordStaged.header, cwd: f.ws2Path },
+      events: [],
+      append() {},
+    });
+    f.liveAgents.set("coord-stale", { id: "coord-stale", status: "idle", ctx: {} });
+    const coordRes = await f.plugin.request("/preset-migrate", { sessionId: "coord-stale", toPreset: "p2" });
+    assert.equal(coordRes.status, 200);
+    assert.equal(coordRes.data.result.recomposed, true);
+    assert.deepEqual(recomposes, ["p2", "p2"]);
+
+    // Pure cold session invalidates projection cache entry via table.delete
+    delete f.persistence.coordinator;
+    await f.stage({ id: "cold-p1", cwd: f.ws1Path });
+    const coldRes = await f.plugin.request("/preset-migrate", { sessionId: "cold-p1", toPreset: "p2" });
+    assert.equal(coldRes.status, 200);
+    assert.deepEqual(coldRes.data.result, {
+      sessionId: "cold-p1",
+      migrated: true,
+      oldPreset: "p1",
+      newPreset: "p2",
+      recomposed: false,
+      restartRequired: false,
+    });
+    assert.deepEqual(deletedCacheIds, ["cold-p1"]);
+  }
+});
+
+test("v0.8.1 client preset migration renders concise hint in all locales and surfaces restartRequired notice", async (t) => {
+  // 1. CSS hint rule exists without reading dialog opacity vars
+  assert.match(CLIENT_CSS, /\.sm-migrateHint\{font-size:11px;line-height:16px;color:var\(--dsw-alias-label-tertiary,#888\)\}/);
+
+  // 2. Verify zh, en, and ru MigratePresetDialog + BulkChoiceDialog hint rendering
+  for (const lang of ["zh", "en", "ru"]) {
+    const app = await mountClient({
+      language: lang,
+      sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
+    });
+    t.after(() => app.dispose());
+    const expectedHint = app.t("migrate.hint");
+    assert.ok(expectedHint && expectedHint !== "migrate.hint");
+
+    const { MigratePresetDialog, BulkChoiceDialog } = app.exports;
+    const mHost = app.mountComponent(MigratePresetDialog, {
+      open: true,
+      t: app.t,
+      sessionId: "s1",
+      scan: { ok: true, availablePresets: ["p1", "p2"], row: { finalPreset: "p1" } },
+      onCancel() {},
+      onRun() {},
+    });
+    t.after(() => mHost.dispose());
+    const hintNode = mHost.find((n) => n.props?.className === "sm-migrateHint");
+    assert.ok(hintNode, `${lang} MigratePresetDialog must render .sm-migrateHint`);
+    assert.equal(text(hintNode), expectedHint);
+
+    const bHost = app.mountComponent(BulkChoiceDialog, {
+      open: true,
+      t: app.t,
+      title: app.t("bulk.presetMigrate"),
+      description: "summary",
+      options: [{ value: "p2", label: "p2" }],
+      targetLabel: app.t("migrate.target"),
+      hint: expectedHint,
+      confirmLabel: app.t("bulk.confirm.presetMigrate"),
+      onCancel() {},
+      onApply() {},
+    });
+    t.after(() => bHost.dispose());
+    const bulkHintNode = bHost.find((n) => n.props?.className === "sm-migrateHint");
+    assert.ok(bulkHintNode, `${lang} BulkChoiceDialog must render .sm-migrateHint`);
+    assert.equal(text(bulkHintNode), expectedHint);
+  }
+
+  // 3. onMigrate alerts migrate.restartRequired when result.restartRequired === true (and does not alert when false)
+  let nextRestartRequired = true;
+  const app = await mountClient({
+    sessions: [{ id: "s1", displayTitle: "Alpha", agentPreset: "p1", updatedAt: 1000 }],
+    customFetch: async (url) => {
+      if (url === "/session-manager/api/preset-migrate") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            result: { sessionId: "s1", migrated: true, oldPreset: "p1", newPreset: "p2", recomposed: !nextRestartRequired, restartRequired: nextRestartRequired },
+          }),
+        };
+      }
+      return undefined;
+    },
+  });
+  t.after(() => app.dispose());
+  await app.flush();
+
+  const headerSlot = app.registered.get("session-manager-header");
+  const headerActions = headerSlot.options.inject();
+
+  nextRestartRequired = true;
+  const res1 = await headerActions.onMigrate("s1", "p2");
+  assert.equal(res1.restartRequired, true);
+  assert.equal(app.alerts.length, 1);
+  assert.equal(app.alerts[0], app.t("migrate.restartRequired"));
+
+  app.alerts.length = 0;
+  nextRestartRequired = false;
+  const res2 = await headerActions.onMigrate("s1", "p2");
+  assert.equal(res2.restartRequired, false);
+  assert.equal(app.alerts.length, 0);
 });
