@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import { readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { encodeFsSessionSegment, encodeProjectSegment } from "../lib/session-files.js";
@@ -139,6 +140,165 @@ async function createHostFixture(t, options = {}) {
   }
 
   return { home, ws1Path, ws2Path, entities, registry, persistence, liveWriters, liveSessions, liveAgents, ctx, services, headersList, plugin, stage, exists: async (p) => { try { await fs.access(p); return true; } catch { return false; } } };
+}
+
+// Optional, isolated integration with the official runtime. This needs more
+// packages than the cache test, so its module root is independently opt-in.
+for (const compression of ["none", "zstd"]) {
+  test("DSH 0.3.0-rc.4 live writer, fork and reopen after move (" + compression + ")", {
+    skip: !process.env.DSH_MOVE_MODULE_ROOT, timeout: 15_000
+  }, async t => {
+    const load = async name => {
+      const root = join(process.env.DSH_MOVE_MODULE_ROOT, "@deepseek-ai", name);
+      const pkg = JSON.parse(await fs.readFile(join(root, "package.json"), "utf8"));
+      if (name !== "cordis") assert.equal(pkg.version, "0.3.0-rc.4", name);
+      return import(pathToFileURL(join(root, "lib/index.js")).href);
+    };
+    const { Context } = await load("cordis");
+    const { Session } = await load("dsh-session-store");
+    const { PersistedSessionDataService } = await load("dsh-session-data-persisted");
+    const { JsonlSessionPersistence } = await load("dsh-session-persistence-jsonl");
+    const f = await createHostFixture(t);
+    const persistence = new JsonlSessionPersistence(new Context(), { root: join(f.home, "sessions"), compression });
+    f.services.sessionPersistence = persistence;
+    const service = Object.assign(Object.create(PersistedSessionDataService.prototype), { ctx: f.ctx });
+    const id = "real-move";
+    const data = await service.createData({
+      id, cwd: f.ws1Path, version: 4, createdAt: 1, isSeeded: false, delegationDepth: 0, agentPreset: "standard"
+    }, {});
+    try {
+      const session = Session.fromData(data, { mode: "create" });
+      session.append("agent-preset/selected", { agentPreset: "standard" });
+      await data.flush();
+      const writer = persistence.tracker.writers.get(id);
+      const view = session.readonlyView();
+      f.liveSessions.set(id, session);
+      f.ctx.sessions.flush = () => data.flush();
+      await f.entities[0].attachSession(id);
+      const moved = await f.plugin.request("/move", { sessionId: id, targetWorkspaceId: "ws2" });
+      assert.equal(moved.status, 200, moved.data.error);
+      assert.equal(moved.data.result.moved, true);
+      await data.flush();
+      assert.equal(persistence.tracker.writers.get(id), writer);
+      for (const owner of [writer, session, view, session.readonlyView()]) {
+        assert.equal(owner.header.cwd, f.ws2Path);
+        assert.equal(Object.hasOwn(owner.header, "type"), false);
+      }
+      for (const origin of ["ordinary", "side"]) {
+        const meta = origin === "side" ? { origin, parentSession: id } : {};
+        const child = await view.fork("child-" + origin, { at: 0, meta });
+        try { assert.equal(child.header.cwd, f.ws2Path); }
+        finally { await child.close(); }
+      }
+      // Keep the Agent boundary simulated. The log, flush and reopen are real.
+      let composed = "standard";
+      const agent = { ctx: {}, status: "running", runMaintenance: fn => fn() };
+      f.liveAgents.set(id, agent);
+      f.services.agentPresets = {
+        list: async () => [{ id: "standard" }, { id: "chat" }],
+        composedPreset: () => composed,
+        recompose: async (ctx, next) => { assert.equal(ctx, agent.ctx); composed = next; }
+      };
+      const select = toPreset => f.plugin.request("/preset-migrate", { sessionId: id, toPreset });
+      assert.equal((await select("chat")).status, 409);
+      assert.equal(composed, "standard");
+      agent.status = "idle";
+      for (const next of ["chat", "standard"]) {
+        const response = await select(next);
+        assert.equal(response.status, 200, response.data.error);
+        assert.equal(response.data.result.recomposed, true);
+        assert.equal(composed, next);
+      }
+    } finally { await data.close(); }
+
+    const reader = await persistence.open(id, "read");
+    try {
+      const { events } = await reader.read();
+      assert.equal(reader.header.cwd, f.ws2Path);
+      assert.deepEqual(events.map(event => event.seq), [0, 1, 2, 3]);
+      assert.equal(events[1].type, "working-directory/change");
+      assert.equal(events[1].data.cwd, f.ws2Path);
+      assert.equal(events[2].data.agentPreset, "chat");
+      assert.equal(events[3].data.agentPreset, "standard");
+    } finally { await reader.close(); }
+  });
+}
+
+async function liveForkFixture(t) {
+  const f = await createHostFixture(t);
+  const id = "parent";
+  const file = await f.stage({ id, header: { type: "session", createdAt: 123, delegationDepth: 0 } });
+  const { type, ...logical } = file.header;
+  const header = Object.freeze(logical);
+  const data = { header };
+  const view = {
+    get header() { return data.header; },
+    fork(origin) { return { cwd: data.header.cwd, origin }; }
+  };
+  const session = { id, data, header, seq: 1, readonlyView: () => view, append() { this.seq++; } };
+  const writer = { id, header, access: "write" };
+  f.liveWriters.set(id, writer);
+  f.liveSessions.set(id, session);
+  await f.entities[0].attachSession(id);
+  const move = (targetWorkspaceId = "ws2") => f.plugin.request("/move", { sessionId: id, targetWorkspaceId });
+  return { ...f, move, file, id, session, writer, view, header, data };
+}
+
+test("live moves update existing SessionData views and future normal and side forks without leaking physical fields", async t => {
+  const f = await liveForkFixture(t);
+  const before = f.view.fork();
+  for (const [id, cwd] of [["ws2", f.ws2Path], ["ws1", f.ws1Path]]) {
+    const response = await f.move(id);
+    assert.equal(response.status, 200, response.data.error);
+    for (const owner of [f.session, f.data, f.writer, f.view, f.session.readonlyView()]) {
+      assert.deepEqual(owner.header, { ...f.header, cwd });
+      assert.ok(Object.isFrozen(owner.header));
+    }
+    assert.equal(f.view.fork().cwd, cwd);
+    assert.equal(f.view.fork("side").cwd, cwd);
+    assert.equal(before.cwd, f.ws1Path);
+    assert.equal(f.liveWriters.get(f.id), f.writer);
+    f.headersList[0] = f.session.header;
+  }
+});
+
+for (const scenario of ["frozen", "unreachable", "different-session", "stale-view", "other-lifecycle", "writer-replaced", "new-event", "attach-failed"]) {
+  test("live move protects original file and bindings on " + scenario, async t => {
+    const f = await liveForkFixture(t);
+    const bytes = await fs.readFile(f.file.path);
+    if (scenario === "frozen") Object.freeze(f.data);
+    if (scenario === "unreachable") delete f.session.data;
+    if (scenario === "different-session") f.data.header = { ...f.header, id: "other" };
+    if (scenario === "other-lifecycle") {
+      const changed = { ...f.header, createdAt: 456 };
+      f.data.header = changed;
+      f.session.header = changed;
+      f.writer.header = changed;
+      f.header = changed;
+    }
+    if (scenario === "stale-view") f.session.readonlyView = () => ({ header: f.header });
+    if (scenario === "writer-replaced") f.ctx.sessions.flush = async () => f.liveWriters.set(f.id, { ...f.writer });
+    if (scenario === "new-event") f.ctx.sessions.flush = async () => f.session.append();
+    if (scenario === "attach-failed") f.entities[1].attachSession = async () => {
+      assert.equal(f.view.header.cwd, f.ws2Path);
+      throw new Error("attach failure");
+    };
+    const original = f.data.header;
+    const res = await f.move();
+    if (scenario === "attach-failed") assert.match(res.data.error, /attach failure/);
+    else {
+      assert.equal(res.status, 409, JSON.stringify(res.data));
+      assert.equal(res.data.code, "working-directory-sync-unsafe");
+    }
+    assert.equal(f.data.header, original);
+    assert.equal(f.session.header, f.header);
+    assert.equal(f.writer.header, f.header);
+    assert.deepEqual(await fs.readFile(f.file.path), bytes);
+    assert.deepEqual(f.entities.map(ws => ws.sessionIds), [[f.id], []]);
+    const target = f.persistence.locate({ ...f.header, cwd: f.ws2Path }).path;
+    assert.equal(await f.exists(target), false);
+    if (scenario === "other-lifecycle") assert.equal(await f.exists(dirname(target)), false, "reject before publication");
+  });
 }
 
 test("host origin 'side' vs 'rewind': side hidden/non-movable/cascade-deleted, rewind preserved as ordinary session", async (t) => {
@@ -329,10 +489,10 @@ test("client DSH 0.3.0-rc.1 adaptations: side hidden, rewind kept, useSessionSta
   assert.match(CLIENT_CSS, /\[data-slot="sidebar\.footer\.action"\]:has\(\.sm-footerBtn-wide\)/);
   assert.match(CLIENT_SRC, /require\("@deepseek-ai\/dsh-client-ui-primitives\/client"\)/);
 
-  // 3. Package manifest icon.svg exists and matches CURRENT_VERSION 0.8.1
+  // 3. Package icon exists and the client reports the release version.
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.8.1");
-  assert.match(CLIENT_SRC, /const CURRENT_VERSION = "0\.8\.1";/);
+  assert.equal(pkg.version, "0.8.2");
+  assert.equal(CLIENT_SRC.match(/const CURRENT_VERSION = "([^"]+)";/)?.[1], pkg.version);
   assert.equal(pkg.icon, "./icon.svg");
   assert.ok(existsSync(new URL("../icon.svg", import.meta.url)));
 
@@ -458,15 +618,16 @@ test("v0.8.0 UI polish: search clear button, segmented filter, SVG note/close ic
     assert.equal(nodes(btn, (n) => typeof n.type === "function" && n.type.name === "CloseIcon").length, 1);
   }
 
-  // 6. Settings card wraps version rows in sm-settingsVersionBox, uses "侧边栏入口" label, and matches SmSwitch 34x19 GPU transform animation
+  // 6. Settings card groups the version rows and keeps the sidebar entry switches together.
   const { SessionManagerSettingsCard } = app.exports;
   const sHost = app.mountComponent(SessionManagerSettingsCard, { t: app.t });
   t.after(() => sHost.dispose());
   const versionBox = sHost.findAll((n) => n.props?.className === "sm-settingsVersionBox");
   assert.equal(versionBox.length, 1, "Settings version rows must be grouped inside .sm-settingsVersionBox");
   const checkboxes = sHost.findAll((n) => n.type === "input" && n.props?.type === "checkbox");
-  assert.equal(checkboxes.length, 2);
-  assert.equal(app.t("settings.footerIconOnly"), "侧边栏入口");
+  assert.deepEqual(checkboxes.map(n => n.props["aria-label"]), [
+    "自动检查更新", "侧边栏入口：仅图标", "侧边栏入口：已归档快捷入口", "侧边栏：会话标记"
+  ]);
   assert.match(CLIENT_CSS, /\.sm-settingsCheckbox input\[type="checkbox"\]:checked::after\{transform:translateX\(15px\)\}/);
   assert.match(CLIENT_CSS, /\.sm-switch\{position:relative;width:34px;height:19px;flex:0 0 34px;/);
   assert.match(CLIENT_CSS, /\.sm-switchThumb\{[^}]*transition:transform \.18s cubic-bezier\(\.4,0,\.2,1\)/);

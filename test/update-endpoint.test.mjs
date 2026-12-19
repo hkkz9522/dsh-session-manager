@@ -64,6 +64,86 @@ function createMockProfileDir(version = PLUGIN_VERSION) {
   };
 }
 
+test("update checks ask DSH for this package only, and recheck source before using a cached version", async t => {
+  const options = [];
+  let linked = false;
+  const host = mountPlugin(baseContext({ pluginManager: {
+    listBundles: async opts => {
+      options.push(opts);
+      return [{ name: "dsh-session-manager", source: linked ? "link:../checkout" : "^0.8.2" }];
+    }
+  } }));
+  const lookup = t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ version: "0.8.3" }) }));
+  const check = async () => (await host.request("/update/check?auto=1", null, "GET")).data.result;
+  assert.equal((await check()).source, "npm");
+  linked = true;
+  assert.equal((await check()).source, "linked");
+  assert.deepEqual(options, [{ names: ["dsh-session-manager"] }, { names: ["dsh-session-manager"] }]);
+  assert.equal(lookup.mock.callCount(), 1);
+});
+
+test("automatic update checks merge same-source lookups, expire after a day and allow manual refresh", async t => {
+  let calls = 0;
+  let now = 1_800_000_000_000;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async () => {
+    const version = "1.0." + ++calls;
+    return { ok: true, json: async () => ({ version }) };
+  });
+  const host = mountPlugin(baseContext());
+  const check = async (query = "auto=1") => (await host.request("/update/check?" + query, null, "GET")).data.result.latestVersion;
+  assert.deepEqual(await Promise.all([check(), check(), check()]), ["1.0.1", "1.0.1", "1.0.1"]);
+  now += 86_399_999;
+  assert.equal(await check(), "1.0.1");
+  assert.equal(await check("auto=1&registry=https://registry.npmmirror.com"), "1.0.2");
+  assert.equal(await check("auto=1&registry=https://registry.npmmirror.com/"), "1.0.2");
+  now++;
+  assert.equal(await check(), "1.0.3");
+  assert.equal(await check("registry=https://registry.npmjs.org"), "1.0.4");
+  assert.equal(await check(), "1.0.4");
+  assert.equal(calls, 4);
+});
+
+test("registry HTTP, JSON and version errors never count as a successful check or poison retries", async t => {
+  const host = mountPlugin(baseContext());
+  const replies = [
+    { ok: false, status: 503 },
+    { ok: true, json: async () => { throw new SyntaxError("invalid JSON"); } },
+    ...[undefined, "latest", "1.2", "1.0.0-01", "0.8.3-rc.1"].map(version => ({ ok: true, json: async () => ({ version }) }))
+  ];
+  t.mock.method(globalThis, "fetch", async () => replies.shift());
+  for (let i = 0; i < 6; i++) {
+    const res = await host.request("/update/check?auto=1", null, "GET");
+    assert.equal(res.data.ok, false);
+    assert.equal(res.data.code, "update-check-failed");
+  }
+  const last = await host.request("/update/check?auto=1", null, "GET");
+  assert.equal(last.data.result.latestVersion, "0.8.3-rc.1");
+});
+
+test("automatic lookup deadline aborts a slow response body and releases the in-flight entry", { timeout: 5000 }, async t => {
+  const host = mountPlugin(baseContext());
+  const entered = Promise.withResolvers();
+  let signal;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const mock = t.mock.method(globalThis, "fetch", async (_url, options) => {
+    signal = options.signal;
+    return { ok: true, json: () => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      entered.resolve();
+    }) };
+  });
+  const pending = host.request("/update/check?auto=1", null, "GET");
+  await Promise.race([entered.promise, pending.then(() => assert.fail("expected pending response body"))]);
+  t.mock.timers.tick(2500);
+  const aborted = signal.aborted;
+  if (!aborted) t.mock.timers.tick(6000);
+  assert.equal((await pending).data.ok, false);
+  assert.ok(aborted);
+  mock.mock.mockImplementation(async () => ({ ok: true, json: async () => ({ version: "0.8.3" }) }));
+  assert.equal((await host.request("/update/check?auto=1", null, "GET")).data.ok, true);
+});
+
 test("GET /update/check: returns update status comparing with npm registry", async () => {
   const origFetch = globalThis.fetch;
   try {

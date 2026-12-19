@@ -23,6 +23,7 @@ The Web UI and Desktop app share the same plugin Host/client functionality; envi
 - **Projection cache cleanup**: session deletion also removes its checkpoint and retained legacy cache entry, including cascaded subagents and batch deletion. Delayed writes from the deleted lifecycle are blocked. Cleanup failures are reported as warnings; they do not undo session deletion. The configured DSH home may be a junction or symbolic link; links inside cache paths remain restricted.
 - **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings.
 - **Move to workspace** keeps history, title, archive state and derived-session relationships intact, rewrites the session's `cwd` to the target workspace, synchronizes the runtime `workingDirectory` projection for active agents, and updates the live writer's header in place so any pending tool calls keep landing on the new path. When the session's `cwd` already equals the target workspace path but its membership was never recorded, only the missing membership is repaired: no `cwd` rewrite, no artifact rewrite or move, and no session restart.
+- After a live move, new forks and side conversations inherit the destination directory. If DSH cannot update the data used for forks, close the session and retry the move.
 - **Migrate Agent preset** recomposes an idle live Agent's preset in place so the new tools take effect on the next turn without restarting DSH (while noting in the dialog that existing chat context is preserved and some plugin state may still require restarting DSH; if the host cannot recompose in place, it alerts cleanly), rewrites cold artifacts' latest `agent-preset/selected` event (or header if absent), and invalidates stale projection caches without modifying chat history.
 - The preset dialog opens with its choices ready. The action button indicates preparation; click it again to cancel. Preparation failures appear in the panel and can be retried.
 - Presets can be switched only while the session is idle. Stop the task or wait for the current turn to finish before switching; no change is queued for a later turn.
@@ -33,6 +34,7 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 ### 1.2 Session shortcuts
 
 - **Favorites / Review-later** are manual flags that survive archive and session end; neither is cleared automatically.
+- **Sidebar markers** show favorites, review flags and non-default priorities beside the timestamp. Hover for details. The Workspaces tab totals each category across active and archived sessions, excluding blank sessions, subagents and side conversations. Default P3 and zero counts stay hidden.
 - **Search** matches title, session ID, note and tags case-insensitively, trims whitespace, and never reads chat history.
 - **Filters and sorting** combine workspace (All / Ungrouped / specific), archive status (All / Active / Archived), run status, favorites, review later, tags, and priority. The **Run status** button cycles through any status, running, and not running. Sort by recently updated (default), least recently updated, newest created, oldest created, name ascending (A-Z), name descending (Z-A), or **priority (1 → 5)**.
 - **Priority** is a dropdown **1 Highest, 2 High, 3 Normal, 4 Low, 5 Lowest**, default **3 (Normal)**; legacy `null` priorities are normalized to 3.
@@ -50,10 +52,12 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 ### 1.4 Plugin updates and settings
 
 - **Self-update check**: An **npm icon button** in the panel header checks for updates and displays a notification dot when a new version is available. One-click updates use DSH's native update operation when available, with a fallback for older hosts. Install-source protection, registry selection, persistent status, post-install checks, and restart/refresh prompts remain available; failures report rollback or manual recovery status.
+- **Automatic checks** run when the page is idle. Successful results are reused for 24 hours, with a 30-minute cooldown after failures. A manual check bypasses both intervals. Only the host contacts the selected registry.
 - **Settings Card**: Registered under DSH Settings (`settings.plugin.item`). Displays current version, latest version, inline check/update buttons, an auto-check toggle, and GitHub repository link.
+- The **gear** at the bottom of the session manager opens preferences and project links. Use the **npm** icon at the top to view versions or update the plugin.
 - **Install Source (Registry)**: Select between **npm official registry** (`registry.npmjs.org`, default) and **China mainland mirror** (`registry.npmmirror.com`) in the Settings Card. Check for updates and download packages directly from the selected registry.
 - **Dialog opacity**: A 50%–100% slider (5% steps, default 100%) with a "Reset to default" button in the Settings Card's preferences section. Adjusts the background fill opacity of plugin dialogs in real time while keeping text, buttons, inputs, tags, and borders fully opaque.
-- **Sidebar footer entry**: Toggle **Icon-only compact mode** in the Settings Card's preferences section to show an icon-only button matching the normal expanded icon size and row alignment (with hover tooltip) even when the sidebar is expanded, saving vertical footer space.
+- Enable **Icon-only sidebar buttons** to hide the button labels even when the sidebar is expanded. **Sidebar archive shortcut** and **Sidebar session markers** control the archive button and session markers independently.
 - **Theme**: Automatically follows the active DSH theme (including third-party theme plugins). Dialogs, settings cards, title-bar buttons, menus, inputs, and all other UI elements seamlessly adapt to light and dark themes.
 - **Filter, sort, and annotation dropdowns** stay within the visible viewport.
 
@@ -76,6 +80,8 @@ The right side of the title area exposes actions for the **current session**: **
 ### 2.2 Sessions and workspaces management entry and interface
 
 Open **Sessions & Workspaces** from the bottom of DSH's sidebar to browse all sessions and workspaces. Click a session title to open it; there is no separate Open button. Row actions, including **Migrate preset**, use icons with hover descriptions and accessible labels. The session tab supports switching workspaces, searching by title / ID / notes / tags, filtering, and sorting; the workspace tab supports searching, sorting, bulk actions, and visibility toggling.
+
+**Archived** beside **Sessions & Workspaces** opens the archived list across all workspaces. The regular entry still opens all sessions. Selecting an individually archived title restores and opens it. Restore an archived workspace before opening its sessions. You can turn off sidebar markers and the archive shortcut independently in settings.
 
 ### 2.3 Bulk management
 
@@ -154,6 +160,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **v0.3.0-rc.4** | `0.8.2` | Desktop |
 | **v0.3.0-rc.2** | `0.8.1` | Desktop |
 | **v0.3.0-rc.1** | `0.8.0` | Desktop |
 | **v0.2.2-rc.5** | `0.7.14`, `0.7.13`, `0.7.12`, `0.7.11`, `0.7.10`, `0.7.9` | Desktop |

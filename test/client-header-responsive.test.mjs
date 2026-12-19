@@ -20,6 +20,8 @@ test("header-responsive: DSH container query rules defined for 1000px, 520px, an
   assert.match(SRC, /@container\s*\(max-width:1000px\)\s*\{[\s\S]*?\.sm-headerBtn\s*\{[^}]*width:28px[^}]*height:28px/);
   assert.match(SRC, /@container\s*\(max-width:1000px\)\s*\{[\s\S]*?\.sm-headerBtnLabel[^}]*display:none/);
   assert.match(SRC, /@container\s*\(max-width:1000px\)\s*\{[\s\S]*?\.sm-priorityBadge[^}]*display:none/);
+  assert.match(SRC, /\.sm-header \.sm-priorityBadge\{display:none/);
+  assert.doesNotMatch(SRC, /,\.sm-priorityBadge\{display:none/, "header breakpoints must not hide sidebar priorities");
 
   // Container query for narrow width: fold secondary actions into compact menu
   assert.match(SRC, /@container\s*\(max-width:520px\)\s*\{[\s\S]*?\.sm-headerSecondaryActions[^}]*display:none!important/);

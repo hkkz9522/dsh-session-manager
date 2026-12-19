@@ -104,6 +104,39 @@ test("lib/client.js: Issue #76 .sm-footerBtn-wide aligns via --dsh-sidebar-* CSS
   assert.equal(rule.includes("4px -4px"), false, "must not offset button with negative horizontal margin");
 });
 
+test("both sidebar labels share the expanded typography", () => {
+  const typography = SRC.match(/\.sm-footerBtn-wide,\.sm-archiveShortcut\{([^}]+)\}/)?.[1];
+  assert.ok(typography);
+  assert.match(typography, /font:inherit(?:;|$)/);
+  assert.match(typography, /font-size:14px(?:;|$)/);
+  assert.match(typography, /line-height:22px(?:;|$)/);
+});
+
+test("footer assigns the native archive icon to Archived and a dedicated workspace icon to the manager", t => {
+  const IconArchiveOutlineRegular = () => null;
+  for (const mode of ["wide", "compact", "rail"]) {
+    const app = mountClient({
+      wide: mode !== "rail",
+      initialStorage: { "dsh-session-manager-footer-icon-only": mode === "compact" ? "1" : "0" },
+      primitives: { IconArchiveOutlineRegular }
+    });
+    t.after(() => app.dispose());
+    const icon = key => nodes(app.footerTree, n => n.type === "button" && n.props["aria-label"] === app.t(key))[0].props.children[0];
+    const main = icon("footer.aria");
+    const archive = icon("footer.archived");
+    const size = mode === "rail" ? 18 : 16;
+    assert.equal(archive.type, IconArchiveOutlineRegular);
+    assert.equal(archive.props.size, size);
+    assert.notEqual(main.type, archive.type);
+    const svg = main.type(main.props);
+    assert.equal(svg.type, "svg");
+    assert.equal(svg.props.width, size);
+    assert.equal(svg.props.height, size);
+    assert.equal(svg.props["aria-hidden"], true);
+    assert.equal(svg.props.stroke, "currentColor");
+  }
+});
+
 // ----- 2. Functional tests via the harness -----
 
 test("FooterAction renders wide button with icon + label when props.wide is true", () => {
@@ -120,7 +153,7 @@ test("FooterAction renders wide button with icon + label when props.wide is true
       !btn.props.className.includes("sm-footerBtn-rail"),
       "wide button must not carry sm-footerBtn-rail; got " + btn.props.className,
     );
-    assert.ok(!btn.props.title, "wide button should not duplicate the label as a title");
+    assert.equal(btn.props.title, "管理会话与工作区", "fallback title explains the action");
     assert.equal(btn.props.children[0]?.props?.size, 16, "wide button must render 16px icon");
     const labels = nodes([btn], node => node.props && node.props.className === "sm-footerBtn-label");
     assert.equal(labels.length, 1, "wide button must render a label span");
@@ -144,7 +177,7 @@ test("FooterAction renders rail button as icon-only when props.wide is false", (
       !btn.props.className.includes("sm-footerBtn-wide"),
       "rail button must not carry sm-footerBtn-wide; got " + btn.props.className,
     );
-    assert.equal(btn.props.title, "会话与工作区", "rail button must expose its label via the title attribute for hover");
+    assert.equal(btn.props.title, "管理会话与工作区", "rail button must keep the fallback hover hint");
     assert.equal(btn.props.children[0]?.props?.size, 18, "rail button must render 18px icon");
     const labels = nodes([btn], node => node.props && node.props.className === "sm-footerBtn-label");
     assert.equal(labels.length, 0, "rail button must not render a label span");
@@ -222,7 +255,7 @@ test("FooterAction multi-plugin compatibility: wide button coexists with other p
         assert.ok(!smBtn.props.className.includes("sm-footerBtn-wide"));
 
         // In rail mode, circular icon-only button (36x36), title attribute exposed for hover tooltip
-        assert.equal(smBtn.props.title, "会话与工作区");
+        assert.equal(smBtn.props.title, "管理会话与工作区");
         const labels = nodes([smBtn], n => n.props?.className === "sm-footerBtn-label");
         assert.equal(labels.length, 0, "Rail button must NOT contain label span");
       }
@@ -247,7 +280,7 @@ test("FooterAction renders compact icon-only button matching wide icon size and 
     assert.ok(btn.props.className.includes("sm-footerBtn-rail"), "compact wide mode keeps sm-footerBtn-rail");
     assert.ok(btn.props.className.includes("sm-footerBtn-compact"), "compact wide mode applies sm-footerBtn-compact for expanded icon alignment");
     assert.ok(!btn.props.className.includes("sm-footerBtn-wide"), "compact wide mode must not trigger .sm-footerBtn-wide");
-    assert.equal(btn.props.title, "会话与工作区", "compact button must expose hover title");
+    assert.equal(btn.props.title, "管理会话与工作区", "compact button must expose hover title");
     assert.equal(btn.props.children[0]?.props?.size, 16, "compact expanded button must keep 16px icon size matching normal mode");
     assert.equal(nodes([btn], n => n.props?.className === "sm-footerBtn-label").length, 0, "compact button must not render label span");
     const compactCss = SRC.match(/\.sm-footerBtn-rail\.sm-footerBtn-compact\{([^}]+)\}/)?.[1] || "";
@@ -293,57 +326,54 @@ test("SessionManagerSettingsCard exposes footerIconOnly checkbox that persists p
   }
 });
 
-test("FooterAction uses renderTip (P.Tooltip) without native title when icon-only in wide or rail mode", () => {
+for (const mode of ["wide", "compact", "rail"]) {
+  test("both footer actions use the GitHub tooltip style in " + mode + " mode", t => {
+    function MockTooltip(props) { return props.children; }
+    for (const language of ["zh", "en", "ru"]) {
+      const app = mountClient({
+        language, wide: mode !== "rail",
+        initialStorage: { "dsh-session-manager-footer-icon-only": mode === "compact" ? "1" : "0" },
+        primitives: { Tooltip: MockTooltip }
+      });
+      t.after(() => app.dispose());
+      const github = nodes(app.tree, n => n.type === MockTooltip && n.props.label === app.t("panel.github.title"))[0];
+      assert.ok(github);
+      const tips = nodes(app.footerTree, n => n.type === MockTooltip);
+      assert.equal(tips.length, 2);
+      for (const [index, [key, name]] of [["footer.manageTip", "footer.aria"], ["footer.archivedTip", "footer.archived"]].entries()) {
+        const tip = tips[index];
+        assert.notEqual(app.t(key), key);
+        assert.equal(tip.props.label, app.t(key));
+        assert.equal(tip.props.side, mode === "rail" ? "right" : github.props.side);
+        assert.equal(tip.props.portal, true);
+        assert.equal(tip.props.align, "center");
+        const buttons = nodes(tip, n => n.type === "button");
+        assert.equal(buttons.length, 1);
+        assert.equal(buttons[0].props["aria-label"], app.t(name));
+        assert.equal(buttons[0].props.title, undefined, "no duplicate native tooltip");
+      }
+    }
+  });
+}
+
+test("disabling the archive shortcut leaves the manager tooltip in place", t => {
   function MockTooltip(props) { return props.children; }
-
-  // 1. Expanded + icon-only compact mode -> Tooltip side="top", no native browser title
-  const compactApi = mountClient({
-    wide: true,
-    initialStorage: { "dsh-session-manager-footer-icon-only": "1" },
+  const app = mountClient({
+    initialStorage: { "dsh-session-manager-archive-shortcut": "0" },
     primitives: { Tooltip: MockTooltip }
   });
-  try {
-    const tips = nodes(compactApi.footerTree, n => n.type === MockTooltip);
-    assert.equal(tips.length, 1, "icon-only compact button must be wrapped in P.Tooltip");
-    assert.equal(tips[0].props.label, "会话与工作区");
-    assert.equal(tips[0].props.side, "top");
-    assert.equal(tips[0].props.portal, true);
-    assert.equal(tips[0].props.align, "center");
-    const btn = nodes(compactApi.footerTree, n => n.type === "button" && n.props?.["aria-label"] === "会话与工作区")[0];
-    assert.equal(btn.props.title, undefined, "must not duplicate native browser title when P.Tooltip is present");
-  } finally {
-    compactApi.dispose();
-  }
+  t.after(() => app.dispose());
+  const tips = nodes(app.footerTree, n => n.type === MockTooltip);
+  assert.equal(tips.length, 1);
+  assert.equal(tips[0].props.label, "管理会话与工作区");
+  assert.equal(tips[0].props.side, "top");
+});
 
-  // 2. Collapsed rail mode -> Tooltip side="right", no native browser title
-  const railApi = mountClient({
-    wide: false,
-    primitives: { Tooltip: MockTooltip }
-  });
-  try {
-    const tips = nodes(railApi.footerTree, n => n.type === MockTooltip);
-    assert.equal(tips.length, 1, "collapsed rail button must be wrapped in P.Tooltip");
-    assert.equal(tips[0].props.label, "会话与工作区");
-    assert.equal(tips[0].props.side, "right");
-    assert.equal(tips[0].props.portal, true);
-    assert.equal(tips[0].props.align, "center");
-    const btn = nodes(railApi.footerTree, n => n.type === "button" && n.props?.["aria-label"] === "会话与工作区")[0];
-    assert.equal(btn.props.title, undefined, "must not duplicate native browser title when P.Tooltip is present");
-  } finally {
-    railApi.dispose();
-  }
-
-  // 3. Expanded default mode -> bare button, no Tooltip
-  const wideApi = mountClient({
-    wide: true,
-    primitives: { Tooltip: MockTooltip }
-  });
-  try {
-    const tips = nodes(wideApi.footerTree, n => n.type === MockTooltip);
-    assert.equal(tips.length, 0, "wide text+icon button must not wrap in Tooltip");
-    const btn = nodes(wideApi.footerTree, n => n.type === "button" && n.props?.["aria-label"] === "会话与工作区")[0];
-    assert.equal(btn.props.title, undefined);
-  } finally {
-    wideApi.dispose();
+test("without the DSH tooltip both actions keep useful native hints", t => {
+  for (const wide of [true, false]) {
+    const app = mountClient({ wide });
+    t.after(() => app.dispose());
+    const titles = nodes(app.footerTree, n => n.type === "button").map(n => n.props.title);
+    assert.deepEqual(titles, ["管理会话与工作区", "查看所有工作区的已归档会话"]);
   }
 });

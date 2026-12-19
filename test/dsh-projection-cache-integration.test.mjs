@@ -11,7 +11,8 @@ import { mountPlugin } from './helpers/plugin-harness.mjs';
 const moduleRoot = process.env.DSH_MODULE_ROOT ?? process.env.DSH_RC1_MODULE_ROOT;
 const version = process.env.DSH_TEST_VERSION ?? '0.2.2-rc.1';
 test(`${version} real cache/storage: deletion wins over an already pending write, disposal, and restart`, {
-  skip: !moduleRoot
+  skip: !moduleRoot,
+  timeout: 15_000
 }, async t => {
   const load = async name => {
     const root = join(moduleRoot, '@deepseek-ai', name);
@@ -33,19 +34,31 @@ test(`${version} real cache/storage: deletion wins over an already pending write
   const domainCtx = { storage: { backend: { get: () => backend } }, emit() {}, logger: { warn() {}, error(message) { throw new Error(message); } } };
   let facility = new DomainFacility(domainCtx, { backend: 'json' });
   const domain = await facility.open(projectionCacheDomainSpec);
-  const header = { id: 's1', version: 4, createdAt: 1, cwd: '/work', isSeeded: false, origin: 'user' };
-  const session = { id: 's1', header, inheritedEventCount: 0 };
+  const header = { id: 's1', version: 4, createdAt: 1, cwd: '/work', isSeeded: false, delegationDepth: 0 };
+  // DSH 0.3 reads the session's state snapshot. DSH 0.2 reads the same rows via checkpoint().
+  const { ver, seq, val } = record.rows.title;
+  const view = {
+    getStates: () => ({ meta: { title: { stateVersion: ver, seq } }, states: { title: val } })
+  };
+  const session = { id: header.id, header, inheritedEventCount: 0, readonlyView: () => view };
   let live = session;
-  let release;
-  const pausedFlush = new Promise(resolve => { release = resolve; });
+  const flushStarted = Promise.withResolvers();
+  const pausedFlush = Promise.withResolvers();
+  const warnings = [];
   const cache = Object.assign(Object.create(SessionProjectionCache.prototype), {
     table: domain.table('sessions'), dirty: new Map(),
-    ctx: { sessionProjections: { checkpoint: () => record.rows }, sessions: { get: () => live, flush: () => pausedFlush }, logger: { warn() {} } }
+    ctx: {
+      sessionProjections: { checkpoint: () => record.rows },
+      sessions: {
+        get: () => live,
+        flush(target) { flushStarted.resolve(target); return pausedFlush.promise; }
+      },
+      logger: { warn(message) { warnings.push(message); } }
+    }
   });
-  const pendingWrite = cache.write(session); // already suspended before plugin installs its guard
   const path = join(home, 'sessions', 'project', 's1', 'session.v4.jsonl');
   await fs.mkdir(dirname(path), { recursive: true });
-  await fs.writeFile(path, JSON.stringify(header) + '\n');
+  await fs.writeFile(path, JSON.stringify({ type: 'session', ...header }) + '\n');
   const services = { dshHomePath: (...parts) => join(home, ...parts), sessionProjectionCache: cache, sessionPersistence: { list: async () => live ? [header] : [], locate: () => ({ path }) } };
   let disposal;
   const plugin = mountPlugin({
@@ -54,13 +67,19 @@ test(`${version} real cache/storage: deletion wins over an already pending write
     sessions: { get: () => live, flush: async () => {}, store: { get: () => ({ detach() { live = undefined; disposal = cache.flushSoft(session, 'detach'); } }) } },
     waterfall: async (name, payload, fallback) => fallback(), emit() {}, logger: { info() {}, warn() {} }
   });
+  const pendingWrite = cache.write(session);
   try {
+    // Deletion must race an actual write suspended before it reaches table.put().
+    const flushing = await Promise.race([flushStarted.promise, pendingWrite]);
+    assert.equal(flushing, session, 'cache.write must flush the live session before completing');
     const result = await plugin.confirmedDelete('/delete', { sessionId: 's1' });
     assert.equal(result.status, 200);
     assert.equal(cache.table.get('s1'), undefined);
-    release();
+    assert.ok(disposal, 'detach must trigger the cache disposal write');
+    pausedFlush.resolve();
     await pendingWrite;
     await disposal;
+    assert.deepEqual(warnings, [], 'flushSoft must not silently discard a failed disposal write');
     assert.equal(cache.table.get('s1'), undefined);
     assert.ok(cache.table.get('keep'));
     await assert.rejects(fs.access(join(root, 'session_projcache/sessions/s1.json')), { code: 'ENOENT' });
@@ -73,8 +92,8 @@ test(`${version} real cache/storage: deletion wins over an already pending write
     assert.equal(reopened.table('sessions').get('s1'), undefined);
     assert.ok(reopened.table('sessions').get('keep'));
   } finally {
-    release();
-    await pendingWrite;
+    pausedFlush.resolve();
+    await Promise.allSettled([pendingWrite, disposal]);
     await facility.closeAll();
     await backend.close();
   }

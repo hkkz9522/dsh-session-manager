@@ -81,6 +81,29 @@ test("Settings Card: star and feedback badges use renderTip to match panel heade
   );
 });
 
+test("Settings Card: each switch has a single visible label on the left and no text on the right", t => {
+  for (const language of ["zh", "en", "ru"]) {
+    const app = mountClient({ language });
+    t.after(() => app.dispose());
+    const card = app.mountComponent(app.exports.SessionManagerSettingsCard, { t: app.t });
+    t.after(() => card.dispose());
+    const rows = card.findAll(n => n.props?.className === "sm-settingsRow" &&
+      nodes(n, child => child.props?.className === "sm-settingsCheckbox").length === 1);
+    const keys = ["update.autoCheck", "settings.footerIconOnly", "settings.archiveShortcut", "settings.sidebarMarks"];
+    assert.equal(rows.length, keys.length);
+    rows.forEach((row, i) => {
+      const [left, right] = row.props.children;
+      const label = app.t(keys[i]);
+      assert.notEqual(label, keys[i]);
+      assert.equal(text(left.type === "span" ? left : left.props.children[0]), label);
+      assert.equal(text(right), "");
+      const toggles = nodes(right, child => child.type === "input" && child.props.type === "checkbox");
+      assert.equal(toggles.length, 1);
+      assert.equal(toggles[0].props["aria-label"], label);
+    });
+  }
+});
+
 test("Settings Card: auto-check toggle updates updateStore and localStorage", () => {
   const harness = mountClient();
   const { SessionManagerSettingsCard, updateStore } = harness.exports;
@@ -370,46 +393,64 @@ test("Session Manager panel footer puts Settings on bottom-left (crisp outline g
   }
 });
 
-test("SettingsDialog prevents window and section jumping during update status transitions", async () => {
-  const fs = await import("node:fs");
-  const src = fs.readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
-
-  assert.match(src, /\.sm-settingsDialogLayer \.sm-nativeDialog\{[^}]*height:min\(560px,calc\(100vh - 32px\)\)[^}]*animation:none!important/);
-  assert.match(src, /\.sm-settingsDialogBody\{[^}]*scrollbar-gutter:stable/);
-
-  const harness = mountClient();
-  const { SessionManagerSettingsCard, updateStore } = harness.exports;
-  const host = harness.mountComponent(SessionManagerSettingsCard, { t: harness.t, compactModal: true });
-  try {
-    const statusBoxes = () => host.findAll(n => typeof n.props?.className === "string" && n.props.className.includes("sm-updateStatusBox"));
-
-    // 1. Idle (no notes): keeps invisible placeholder slot
-    Object.assign(updateStore.state, { status: "idle", notes: null, rollbackInfo: null, error: null });
+test("gear settings keep preferences and project links stable across update states", async t => {
+  const app = mountClient();
+  t.after(() => app.dispose());
+  await app.flush();
+  const { SettingsDialog, SessionManagerSettingsCard, updateStore } = app.exports;
+  const statusCalls = () => app.requests.filter(r => r.url.endsWith("/update/status")).length;
+  const initialCalls = statusCalls();
+  const dialog = app.mountComponent(SettingsDialog, { t: app.t });
+  t.after(() => dialog.dispose());
+  const card = dialog.find(n => n.type === SessionManagerSettingsCard);
+  const host = app.mountComponent(card.type, card.props);
+  t.after(() => host.dispose());
+  await app.flush();
+  assert.equal(statusCalls(), initialCalls, "opening the gear dialog should not request update status");
+  const initialText = text(host.tree);
+  for (const patch of [
+    { status: "idle" },
+    { status: "checking" },
+    { status: "available", latestVersion: "9.9.9" },
+    { status: "updating" },
+    { status: "done", application: "restart-required", installedVersion: "9.9.9" },
+    { status: "error", error: "boom" }
+  ]) {
+    Object.assign(updateStore.state, patch);
     updateStore._notify();
     host.render();
-    let boxes = statusBoxes();
-    assert.equal(boxes.length, 1);
-    assert.ok(boxes[0].props.className.includes("sm-placeholder"));
+    assert.equal(text(host.tree), initialText, patch.status);
+    assert.deepEqual(host.findAll(n => n.props?.className === "sm-settingsSectionTitle").map(text),
+      [app.t("settings.prefSection"), app.t("settings.projectSection")]);
+    assert.equal(host.findAll(n => /sm-settingsVersion|sm-settingsCheckBtn|sm-updateStatusBox|sm-settingsTag/.test(n.props?.className)).length, 0);
+    assert.equal(host.findAll(n => n.props?.type === "checkbox").length, 4);
+    assert.ok(host.find(n => n.props?.className === "sm-settingsLink"));
+  }
+  const src = readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
+  assert.match(src, /\.sm-settingsDialogLayer \.sm-nativeDialog\{[^}]*height:auto;max-height:min\(560px,calc\(100vh - 32px\)\)[^}]*animation:none!important/);
+  assert.match(src, /\.sm-settingsDialogBody\{[^}]*scrollbar-gutter:stable/);
+});
 
-    // 2. Checking / available / updating / done / error: always exactly 1 status box
-    for (const [patch, expectedCls] of [
-      [{ status: "checking", notes: null }, "sm-checking"],
-      [{ status: "available", latestVersion: "9.9.9" }, "sm-warn"],
-      [{ status: "updating", latestVersion: "9.9.9" }, "sm-warn"],
-      [{ status: "done", application: "applied", installedVersion: "9.9.9" }, "sm-success"],
-      [{ status: "error", error: "boom", rollbackInfo: null }, "sm-error"],
-    ]) {
-      Object.assign(updateStore.state, patch);
-      updateStore._notify();
-      host.render();
-      boxes = statusBoxes();
-      assert.equal(boxes.length, 1, "compactModal must always render strictly 1 status slot for " + patch.status);
-      assert.ok(boxes[0].props.className.includes(expectedCls));
-      assert.equal(boxes[0].props.className.includes("sm-placeholder"), false);
-    }
-  } finally {
-    host.dispose();
-    harness.dispose();
+test("the DSH plugin settings page still shows version and update feedback", t => {
+  const app = mountClient();
+  t.after(() => app.dispose());
+  const { SessionManagerSettingsCard, updateStore } = app.exports;
+  const host = app.mountComponent(SessionManagerSettingsCard, { t: app.t });
+  t.after(() => host.dispose());
+  for (const [patch, expected] of [
+    [{ status: "checking" }, "update.checking"],
+    [{ status: "available", latestVersion: "9.9.9" }, "update.newVersion"],
+    [{ status: "updating" }, "update.installing"],
+    [{ status: "done", application: "restart-required", installedVersion: "9.9.9" }, "update.done.restart"],
+    [{ status: "error", error: "boom" }, null]
+  ]) {
+    Object.assign(updateStore.state, patch);
+    updateStore._notify();
+    host.render();
+    assert.ok(text(host.tree).includes(app.t("settings.versionSection")));
+    assert.equal(host.findAll(n => n.props?.className === "sm-settingsVersionBox").length, 1);
+    const message = expected ? app.t(expected, { from: updateStore.state.currentVersion, to: "9.9.9" }) : "boom";
+    assert.ok(text(host.tree).includes(message), patch.status);
   }
 });
 

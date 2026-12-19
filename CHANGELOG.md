@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.8.2 — Unreleased
+
+- Verified compatibility with DeepSeek Harness Desktop `0.3.0-rc.4`.
+- Fixed live workspace moves so subsequent forks and side conversations inherit the destination directory. Unsafe moves stop if the host cannot synchronize the session data.
+- Deferred automatic update checks until idle, cached successful results for 24 hours, and merged concurrent requests. Manual checks bypass the cache. Registry failures no longer report the installed version as current. [#82](https://github.com/hkkz9522/dsh-session-manager/issues/82)
+- Added optional sidebar session markers and per-workspace counts in the manager for favorites, review flags and non-default priorities. [#83](https://github.com/hkkz9522/dsh-session-manager/issues/83)
+- Added an optional **Archived** shortcut in the sidebar footer. It opens the manager across all workspaces without changing DSH's own view settings. [#84](https://github.com/hkkz9522/dsh-session-manager/issues/84)
+- Matched the two sidebar labels and moved the archive icon to **Archived**. **Sessions & Workspaces** now uses two overlapping speech bubbles. Both buttons use the same DSH tooltips as the GitHub link.
+- The session panel's **Unarchive** icon now uses the same accent color as an active favorite, without a persistent background or shadow.
+- Grouped the sidebar entry settings together and moved all switch labels to the left in Preferences.
+- Removed the duplicate version section from the session manager's settings dialog. Version information and updates remain available through the npm icon and DSH plugin settings.
+- Updated the projection cache integration test for DSH `0.3.0-rc.4` while retaining coverage for `0.2.2-rc.1` and `0.2.2-rc.3`. The test verifies that delayed writes and session disposal cannot restore a deleted cache entry after restart.
+
 ## 0.8.1 — 2026-12-15
 
 ### DSH v0.3.0-rc.2 Compatibility & Preset Migration Fix
