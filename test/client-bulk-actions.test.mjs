@@ -108,8 +108,8 @@ test("bulk: BatchResultDialog renders success / failed / skipped groups and a Re
   assert.ok(SRC.includes("groups.failed.length > 0") && SRC.includes("retryLabel"), "BatchResultDialog exposes a Retry button gated on failed.length > 0");
 });
 
-test("bulk: BatchPreviewDialog warns only for delete and lists every affected session", () => {
+test("bulk: BatchPreviewDialog warns for delete and model changes and lists every affected session", () => {
   assert.match(SRC, /function BatchPreviewDialog/);
   assert.match(SRC, /warning \? h\("div", \{ className: "sm-bulkDialogWarn" \}, warning\) : null/);
-  assert.match(SRC, /action === "delete" \? t\("bulk\.dialog\.warning\.delete"\) : ""/);
+  assert.match(SRC, /action === "delete" \? t\("bulk\.dialog\.warning\.delete"\) : action === "model-select" \? t\("bulk\.model\.hint"\) : ""/);
 });

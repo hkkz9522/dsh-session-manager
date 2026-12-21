@@ -196,7 +196,9 @@ test("issue #72: reset remains an inside click after the reset button is removed
   await app.click("批量处理");
   await app.change("按标签筛选", "tag:work");
   assert.deepEqual(app.rowIds(), ["s1"]);
-  const reset = nodes(app.tree, node => hasClass(node, "sm-resetFilters") && text(node) === "重置筛选")[0];
+  const summary = nodes(app.tree, node => hasClass(node, "sm-resultSummary"))[0];
+  const reset = nodes(summary, node => hasClass(node, "sm-emptyResetBtn") && text(node) === "重置筛选")[0];
+  assert.ok(reset, "filtered sessions retain the styled summary reset button");
   await app.click("重置筛选");
   assert.deepEqual(app.rowIds(), ["s1", "s2"]);
   const panel = nodes(panelModal(app), node => hasClass(node, "sm-panelDialog"))[0].props.ref.current;

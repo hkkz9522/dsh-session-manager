@@ -16,7 +16,7 @@ const result = spawnSync(process.execPath, [npm, "pack", "--dry-run", "--json", 
 });
 if (result.status !== 0) throw new Error(result.stderr || result.error?.message || "npm pack failed");
 const files = new Set(JSON.parse(result.stdout)[0].files.map(file => file.path));
-for (const runtime of ["session-lifecycle.js", "worktree-safety.js", "plugin-update.js"]) {
+for (const runtime of ["session-lifecycle.js", "worktree-safety.js", "plugin-update.js", "session-model.js"]) {
   assert.ok(files.has("lib/compat/" + runtime), "missing compatibility runtime: " + runtime);
 }
 for (const required of ["lib/index.js", "lib/client.js", "lib/host-locale.js", "lib/session-files.js", "lib/annotation-store.js", "lib/workspace-archive-store.js", "lib/clipboard-parser.js", "lib/compat/dsh-adapter.js", "lib/compat/zstd-frames.js", "lib/compat/projection-cache-delete.js", "locale/en.json", "locale/zh.json", "locale/ru.json", "icon.svg", "cordis.patch.yml", "package.json", "README.md", "README.zh.md", "README.ru.md", "LICENSE", "CHANGELOG.md", "scripts/heal-v2-sessions.ps1"]) {

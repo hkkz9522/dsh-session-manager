@@ -190,6 +190,40 @@ test("/batch: favorite dispatches to the annotation store via runBatchAction(ann
   }
 });
 
+test("/batch: explicit null clears priority alone and missing priority is rejected", async t => {
+  const f = await fixture(t);
+  await f.stage({ id: "s1" });
+  const plugin = f.mount();
+  const change = payload => plugin.request("/batch", { action: "set-priority", sessionIds: ["s1"], payload });
+  await plugin.request("/annotations", { sessionId: "s1", patch: { favorite: true, tags: ["x"], priority: 1 } });
+  assert.equal((await change({})).data.result.summary.failed, 1);
+  assert.equal((await change({ priority: null })).data.result.summary.success, 1);
+  const row = (await plugin.request("/annotations", null, "GET")).data.result.annotations.s1;
+  assert.equal(row.priority, null);
+  assert.equal(row.favorite, true);
+  assert.deepEqual(row.tags, ["x"]);
+});
+
+test("/batch: setting P3 and clearing an existing priority are equivalent", async t => {
+  const f = await fixture(t);
+  await f.stage({ id: "s1" });
+  const plugin = f.mount();
+  const change = async payload => (await plugin.request("/batch", { action: "set-priority", sessionIds: ["s1"], payload })).data.result;
+  const read = async () => (await plugin.request("/annotations", null, "GET")).data.result.annotations.s1;
+  await plugin.request("/annotations", { sessionId: "s1", patch: { note: "keep", tags: ["x"], favorite: true, reviewLater: true, priority: 1 } });
+  assert.equal((await change({ priority: 3 })).summary.success, 1);
+  const normal = await read();
+  assert.equal(normal.priority, 3);
+  assert.deepEqual(normal.tags, ["x"]);
+  assert.equal(normal.favorite, true);
+  assert.equal(normal.reviewLater, true);
+  assert.equal(normal.note, "keep");
+  assert.equal((await change({ priority: null })).summary.success, 1);
+  assert.deepEqual(await read(), normal, "clearing P3 must not change the revision");
+  assert.equal((await change({ priority: 3 })).summary.success, 1);
+  assert.deepEqual(await read(), normal);
+});
+
 test("/batch: set-priority validates payload per item and reports bad-request", async t => {
   const f = await fixture(t);
   for (const id of ["s1", "s2"]) await f.stage({ id });

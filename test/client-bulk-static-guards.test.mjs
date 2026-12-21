@@ -58,7 +58,9 @@ test("bulk: BulkActionBar passes onAction(button) through onBulkAction, never di
   // The bar must route every click through onBulkAction so the runBulk
   // label map is the single source of truth for human labels.
   assert.match(SRC, /function BulkActionBar\(props\) \{/);
-  assert.match(SRC, /onClick: \(\) => onAction\("[a-z-]+"\)/);
+  for (const name of ["archive","unarchive","favorite","unfavorite","review","unreview","remove-tags","set-priority"]) {
+    assert.ok(SRC.split("\n").some(line => line.includes("half(") && line.includes('() => onAction("' + name + '"')), name);
+  }
   // The action handler then funnels into runBulk which calls /batch.
   assert.match(SRC, /const runBulk = \(\{ action, payload, actionLabel, needsConfirm, sessions = selectedSessions \}\) => \{/);
   assert.match(SRC, /void executeBulk\(\{ action, payload, actionLabel: resolvedLabel, ids, sessions \}\);/);
@@ -78,7 +80,7 @@ test("bulk: SessionManagerPanel renders every bulk dialog as a sibling (z-index 
   assert.ok(allBulkDialogsRender > 0, "all bulk dialogs are declared next to the existing single-session dialogs");
   // Same Fragment return — the dialogs live alongside panelModal,
   // deleteDialog, moveDialog, migrateDialog, annotationDialog.
-  assert.match(SRC, /return h\(React\.Fragment, null, panelModal, annotationDialog, moveDialog, deleteDialog, migrateDialog, bulkPreviewDialog, bulkProgressDialog, bulkResultDialog, bulkTagDialog, bulkPriorityDialog, bulkMoveDialog, bulkPresetDialog, workspaceArchiveConfirmDialog\);/);
+  assert.match(SRC, /return h\(React\.Fragment, null, panelModal, annotationDialog, moveDialog, deleteDialog, migrateDialog, bulkPreviewDialog, bulkProgressDialog, bulkResultDialog, bulkTagDialog, bulkPriorityDialog, bulkMoveDialog, bulkPresetDialog, bulkModelDialog, workspaceArchiveConfirmDialog\);/);
 });
 
 test("bulk: refresh after a successful batch fans out to the three independent caches", () => {
@@ -104,12 +106,14 @@ test("bulk: host-side /batch route and client-side runBatch share the same actio
   // The combined vocabulary guards against adding a button the host
   // does not understand.
   const hostActions = [
-    "archive", "unarchive", "delete", "move", "preset-migrate",
+    "archive", "unarchive", "delete", "move", "preset-migrate", "model-select",
     "favorite", "unfavorite", "review", "unreview",
     "add-tags", "remove-tags", "set-priority",
   ];
   for (const action of hostActions) {
-    const inRunBulkLabelMap = SRC.includes(action + ": t(\"bulk.") || SRC.includes("\"" + action + "\": t(\"bulk.");
+    const inRunBulkLabelMap = action === "set-priority"
+      ? SRC.includes('"set-priority": t(payload?.priority === null ? "bulk.clearPriority" : "bulk.priority")')
+      : SRC.includes(action + ": t(\"bulk.") || SRC.includes("\"" + action + "\": t(\"bulk.");
     assert.ok(inRunBulkLabelMap, `runBulk must recognise action "${action}"`);
   }
 });

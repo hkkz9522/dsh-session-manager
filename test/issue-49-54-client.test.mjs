@@ -67,7 +67,11 @@ test('batch result shows cache cleanup warnings even when session deletion succe
   t.after(() => app.dispose());
   await app.flush();
   await app.click('批量处理');
-  await app.click('全选筛选');
+  const initial = nodes(app.tree, n => n.type?.name === 'BulkActionBar')[0];
+  const controls = app.mountComponent(initial.type, initial.props);
+  controls.find(n => n.props?.["aria-label"] === "全选筛选").props.onClick();
+  controls.dispose();
+  await app.flush();
   const bar = nodes(app.tree, n => n.type?.name === 'BulkActionBar')[0];
   assert.ok(bar);
   bar.props.onAction('favorite');

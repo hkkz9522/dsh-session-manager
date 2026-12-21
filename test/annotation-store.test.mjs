@@ -162,6 +162,26 @@ test("batchUpdate reports per-item annotation-conflict without aborting the batc
   assert.equal(final.s2.note, "third");
 });
 
+test("unset and P3 are equivalent for single and batch writes, including unmarked sessions", async t => {
+  const { store } = await fixture(t);
+  assert.equal((await store.update("none", { priority: 3 })).revision, 0);
+  assert.deepEqual(await store.list(), {});
+  const unset = await store.update("unset", { note: "one" });
+  const normal = await store.update("normal", { priority: 3, note: "two" });
+  assert.equal(unset.priority, null);
+  assert.equal(normal.priority, 3);
+  const before = await fs.readFile(store.path, "utf8");
+  assert.deepEqual(await store.update("unset", { priority: 3 }, unset.revision), unset);
+  assert.deepEqual(await store.update("normal", { priority: null }, normal.revision), normal);
+  await assert.rejects(store.update("normal", { priority: null }, 0), { code: "annotation-conflict" });
+  for (const priority of [3, null]) {
+    const result = await store.batchUpdate(["unset", "normal", "none"], { priority });
+    assert.equal(result.summary.success, 3);
+    assert.ok(result.items.every(item => item.unchanged === true));
+  }
+  assert.equal(await fs.readFile(store.path, "utf8"), before);
+});
+
 test("batchUpdate with all items no-op leaves the file untouched", async t => {
   const { store, directory } = await fixture(t);
   await store.update("s1", { priority: 3, note: "keep" });
@@ -186,7 +206,7 @@ test("batchUpdate rejects empty or oversized id lists at the request boundary", 
 
 test("batchUpdate invalid patch throws before touching the file", async t => {
   const { store, directory } = await fixture(t);
-  await store.update("s1", { priority: 3 });
+  await store.update("s1", { priority: 3, note: "keep" });
   const path = join(directory, "annotations.v1.json");
   const before = await fs.readFile(path, "utf8");
   // normalizeAnnotationPatch is invoked synchronously by the wrapper, so the

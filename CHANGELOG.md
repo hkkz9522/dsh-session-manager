@@ -2,7 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.8.2 — Unreleased
+## 0.8.3 — Unreleased
+
+- Verified compatibility with DeepSeek Harness Desktop `0.3.0-rc.4`.
+- Added **Delete session** to DSH's session menu, accessible by right-clicking a sidebar row or using its `⋯` button. The confirmation shows the target ID and reuses the existing descendant preview. Switching sessions during deletion now keeps the newly selected session visible. [#86](https://github.com/hkkz9522/dsh-session-manager/issues/86)
+- Added **Change model** to bulk management for supported sessions, including third-party models configured in DSH. Choose `low`, `medium`, `high`, `xhigh` or `max` reasoning effort where supported, including when keeping the same model. Changes apply to future requests and leave the profile default untouched. [#85](https://github.com/hkkz9522/dsh-session-manager/issues/85)
+- If an older plugin host rejects a model change or its reasoning effort after an update, the session manager now prompts you to restart DSH.
+- Grouped bulk actions into five pairs with a centered divider and equal click areas. Selection controls now appear beside the selected count only in batch mode. The entry and exit buttons share the same position. Failed-item retries keep the original parameters.
+- Fixed bulk priority resets when the previous plugin host is still running. Unset priority and P3 are equivalent, so switching between them alone no longer changes the annotation revision.
+- Matched the **Reset filters** button beside the session count to the rounded button shown when no sessions match.
+- Kept session filters in place when switching run status, selecting filters or showing **Reset filters**. The count row stays 26 px high. Compact English and Russian bulk labels fit narrow panels.
+
+## 0.8.2 — 2026-12-19
 
 - Verified compatibility with DeepSeek Harness Desktop `0.3.0-rc.4`.
 - Fixed live workspace moves so subsequent forks and side conversations inherit the destination directory. Unsafe moves stop if the host cannot synchronize the session data.

@@ -67,6 +67,35 @@ test("issue #61: run status cycles through unfiltered, running, and not running"
   assert.deepEqual(app.rowIds(), ["A-101", "B-202", "C-303"]);
 });
 
+for (const language of ["zh", "en", "ru"]) {
+  test("session filter row reserves all run labels before the first click in " + language, async t => {
+    const app = await setup(t, { language });
+    const labels = ["label", "running", "idle"].map(key => app.t("panel.runFilter." + key));
+    const filterRow = () => nodes(app.tree, n => n.props?.className === "sm-markFilters")[0];
+    for (const label of [...labels, labels[0]]) {
+      const buttons = nodes(filterRow(), n => n.type === "button");
+      const run = buttons[3];
+      assert.equal(text(run), label);
+      assert.deepEqual(run.props["data-sm-run-labels"]?.split("\n"), labels);
+      assert.equal(buttons.length, 7);
+      await app.click(label);
+    }
+  });
+}
+
+test("session filters have stable metrics in normal and selected states", () => {
+  const rule = selector => SRC.split(selector + "{")[1]?.split("}")[0] || "";
+  const filter = rule(".sm-panelDialog .sm-markFilters:not(.sm-wsFilters) .sm-filterBtn");
+  assert.match(filter, /font-weight:400/);
+  assert.match(filter, /transition-property:color,background-color,border-color/);
+  assert.doesNotMatch(rule(".sm-panelDialog .sm-segmentedGroup .sm-filterBtn.sm-on"), /font-weight/);
+  assert.doesNotMatch(rule(".sm-panelDialog .sm-filterBtn.sm-filterAccent.sm-on"), /font-weight/);
+  const summary = rule(".sm-markFilters:not(.sm-wsFilters)+.sm-resultSummary");
+  assert.match(summary, /(?:^|;)height:26px(?:;|$)/);
+  assert.match(rule(".sm-panelDialog .sm-panel:has([data-sm-run-labels])"), /scrollbar-gutter:stable/);
+  assert.match(SRC, /content:attr\(data-sm-run-labels\);white-space:pre/);
+});
+
 test("run status combines with search and workspace, tracks updates, and resets", async t => {
   const active = sessions.map(s => ({ ...s, running: s.id !== "C-303" }));
   const app = await setup(t, { sessions: active });
@@ -331,29 +360,41 @@ test("panel: view filters precede the bulk-mode and selection controls", async t
   assert.equal(markFilters.length, 1);
   const btns = nodes(markFilters[0], n => n.type === "button");
   const labels = btns.map(b => text(b));
-  assert.deepEqual(labels, ["全部", "未归档", "已归档", "运行状态", "收藏", "待回看", "退出批量处理", "全选筛选", "清空选择"]);
+  assert.deepEqual(labels, ["全部", "未归档", "已归档", "运行状态", "收藏", "待回看", "退出批量处理"]);
 });
 
-test("panel: BulkActionBar no longer contains 全选当前筛选 / 清空筛选 buttons (moved up)", async t => {
-  // The two selection-toggles (全选当前筛选 / 清空筛选) live in the
-  // panel header filter row now, not inside the BulkActionBar. The bar
-  // still owns the per-row action buttons (archive, favorite, ...).
+test("panel: selection controls follow the live count inside BulkActionBar and disappear on exit", async t => {
   const app = await setup(t, {
     language: "zh",
-    sessions: [{ id: "a", displayTitle: "A", updatedAt: 100 }],
+    sessions: [{ id: "a", displayTitle: "A" }, { id: "b", displayTitle: "B" }],
     current: "a",
-    workspaces: [{ id: "ws1", title: "ws1" }],
+    archivedIds: [], workspaces: []
   });
+  const getBar = () => nodes(app.tree[0], n => n.type?.name === "BulkActionBar")[0];
+  assert.equal(getBar(), undefined);
   await app.clickLabel("进入批量管理模式");
-  const bar = nodes(app.tree[0], n => typeof n.type === "function" && n.type.name === "BulkActionBar")[0];
-  assert.ok(bar, "BulkActionBar should be present");
-  // We can't directly inspect the bar's children (it's a function component
-  // that the harness does not instantiate), but the static guard below
-  // confirms the source-level removal.
-  assert.ok(!SRC.includes('className: "sm-bulkBtn sm-bulkBtnGhost", disabled: filteredCount === 0 || filteredCount === selectedCount || busy, onClick: onSelectAll'),
-    "BulkActionBar source must not render onSelectAll anymore");
-  assert.ok(!SRC.includes('className: "sm-bulkBtn sm-bulkBtnGhost", disabled: selectedCount === 0 || busy, onClick: onClear'),
-    "BulkActionBar source must not render onClear anymore");
+  const check = selected => {
+    const bar = getBar();
+    const view = app.mountComponent(bar.type, bar.props);
+    t.after(() => view.dispose());
+    const summary = view.tree.props.children[0];
+    assert.equal(summary.props.className, "sm-bulkSummary");
+    const [count, all, clear] = summary.props.children;
+    assert.equal(text(count), "已选 " + selected + " / 2 项");
+    assert.equal(count.props.role, "status");
+    assert.deepEqual([text(all), text(clear)], ["全选筛选", "清空选择"]);
+    assert.equal(all.props.disabled, selected === 2);
+    assert.equal(clear.props.disabled, selected === 0);
+    return { all, clear };
+  };
+  check(0).all.props.onClick();
+  await app.flush();
+  check(2).clear.props.onClick();
+  await app.flush();
+  check(0);
+  await app.clickLabel("退出批量管理模式");
+  assert.equal(getBar(), undefined);
+  assert.equal(text(app.control("进入批量管理模式")), "批量处理");
 });
 
 
@@ -361,7 +402,7 @@ test("panel: toolbar has two button groups on row 1 and count+reset on row 2", a
   // Row 1 (sm-markFilters):
   //   - sm-markFiltersGroup #1: 全部 / 未归档 / 已归档 / 运行状态 / 收藏 / 待回看
   //   - sm-markFiltersSpacer:   flex-grow spacer
-  //   - sm-markFiltersGroup #2: 批量处理 + 全选当前筛选 + 清空选择 (3 buttons, all bulk-related)
+  //   - sm-markFiltersGroup #2: 批量处理
   // Row 2 (sm-resultSummary):
   //   - 显示 2/2 个会话 + 重置筛选 button (conditional)
   const app = await setup(t, {
@@ -381,12 +422,9 @@ test("panel: toolbar has two button groups on row 1 and count+reset on row 2", a
   // Spacer
   const spacer = nodes(markFilters[0], n => n.props && n.props.className === "sm-markFiltersSpacer");
   assert.equal(spacer.length, 1, "sm-markFiltersSpacer must sit between the two groups");
-  // Group 2: bulk-mode toggle + 2 bulk toggles, ADJACENT (no spacer between them)
+  // Only the mode switch is visible by default.
   const group2Buttons = nodes(groups[1], n => n.type === "button");
-  assert.equal(group2Buttons.length, 3, "group 2 must hold 3 buttons (批量处理 + 全选筛选 + 清空选择)");
-  assert.match(text(group2Buttons[0]), /批量处理|退出批量处理/);
-  assert.equal(text(group2Buttons[1]), "全选筛选");
-  assert.equal(text(group2Buttons[2]), "清空选择");
+  assert.deepEqual(group2Buttons.map(text), ["批量处理"]);
   // Row 2: count lives in sm-resultSummary (NOT inside sm-markFilters)
   const summary = nodes(app.tree[0], n => n.props && n.props.className === "sm-resultSummary");
   assert.equal(summary.length, 1, "sm-resultSummary must exist as the dedicated row 2");
@@ -396,13 +434,18 @@ test("panel: toolbar has two button groups on row 1 and count+reset on row 2", a
   // Reset button appears in sessions panel summary when hasViewChanges is active
   await app.click("已归档");
   const summaryAfter = nodes(app.tree[0], n => n.props && n.props.className === "sm-resultSummary")[0];
-  const resetBtn = nodes(summaryAfter, n => n.props && n.props.className === "sm-resetFilters")[0];
-  assert.ok(resetBtn, "sm-resetFilters must appear in session panel summary when filter changes");
+  const resetBtn = nodes(summaryAfter, n => n.type === "button")[0];
+  assert.ok(resetBtn, "reset button must appear in the session count row when filters change");
   assert.equal(text(resetBtn), "重置筛选");
+  const empty = nodes(app.tree[0], n => n.props?.className === "sm-empty")[0];
+  const emptyReset = nodes(empty, n => n.type === "button" && text(n) === "重置筛选")[0];
+  assert.ok(emptyReset);
+  assert.equal(resetBtn.props.className, emptyReset.props.className);
+  assert.equal(resetBtn.props.onClick, emptyReset.props.onClick);
   await app.click("重置筛选");
   const summaryReset = nodes(app.tree[0], n => n.props && n.props.className === "sm-resultSummary")[0];
-  const resetBtnGone = nodes(summaryReset, n => n.props && n.props.className === "sm-resetFilters")[0];
-  assert.equal(resetBtnGone, undefined, "sm-resetFilters disappears after resetting view");
+  const resetBtnGone = nodes(summaryReset, n => n.type === "button" && text(n) === "重置筛选")[0];
+  assert.equal(resetBtnGone, undefined, "reset button disappears after resetting the view");
 });
 
 test("panel: row has a permanent checkbox slot so layout is identical in and out of bulk mode", async t => {
@@ -506,11 +549,11 @@ test("panel: header is a flex row with centered title, github anchor at left and
   assert.match(SRC, /\.sm-panelHeaderGithub/);
 });
 
-test("panel: bulk-mode toggle is ADJACENT to 全选当前筛选 (no spacer between them), BulkActionBar is a standalone row", async t => {
+test("panel: the bulk mode switch keeps its width while BulkActionBar opens in a standalone row", async t => {
   // Final layout (per user feedback):
   //   Header: [title] [close]
   //   Row 1 (sm-markFilters):
-  //     [filter buttons group] [spacer] [bulk controls group: 批量处理 + 全选 + 清空 (all adjacent)]
+  //     [filter buttons group] [spacer] [bulk mode switch]
   //   Row 2 (sm-resultSummary): [count] [reset]
   //   Row 3 (only in bulk mode): [BulkActionBar] (standalone)
   //   Row 4: [rows list]
@@ -533,13 +576,10 @@ test("panel: bulk-mode toggle is ADJACENT to 全选当前筛选 (no spacer betwe
   const groups = nodes(markFilters, n => n.props && n.props.className === "sm-markFiltersGroup");
   assert.equal(groups.length, 2, "sm-markFilters must contain 2 groups: filter buttons + bulk controls");
 
-  // 3. Group 2 (bulk controls) has 3 buttons in the right order:
-  //    批量处理 (toggle) → 全选筛选 → 清空选择 (all adjacent, no spacer between them).
+  // 3. Use the translated exit label to reserve the same width in both states.
   const group2Buttons = nodes(groups[1], n => n.type === "button");
-  assert.equal(group2Buttons.length, 3, "bulk controls group must hold 3 buttons (批量处理 + 全选 + 清空)");
-  assert.match(text(group2Buttons[0]), /批量处理|退出批量处理/);
-  assert.equal(text(group2Buttons[1]), "全选筛选");
-  assert.equal(text(group2Buttons[2]), "清空选择");
+  assert.deepEqual(group2Buttons.map(text), ["批量处理"]);
+  assert.equal(group2Buttons[0].props["data-sm-exit-label"], "退出批量处理");
 
   // 4. BulkActionBar is NOT inline in the toolbar; it lives on its own row.
   const toolbarChildren = Array.isArray(markFilters.props.children) ? markFilters.props.children : [markFilters.props.children];
@@ -548,6 +588,7 @@ test("panel: bulk-mode toggle is ADJACENT to 全选当前筛选 (no spacer betwe
 
   // 5. The standalone BulkActionBar block is rendered above rowsList when bulk mode is active.
   await app.clickLabel("进入批量管理模式");
+  assert.equal(app.control("退出批量管理模式").props["data-sm-exit-label"], "退出批量处理");
   assert.match(SRC, /\(selectedIds\.size > 0 \|\| selectModeEnabled\)\s*\?\s*h\(BulkActionBar,/,
     "BulkActionBar must still render as a standalone row above rowsList");
 });
@@ -849,30 +890,53 @@ test("panel: title bar delete/move/annotation handlers no longer clear sibling p
   }
 });
 
-test("panel: BulkActionBar uses a 3x6 CSS grid (summary on row 1 spans all cols, 12 buttons in two rows of 6)", async t => {
-  // Layout: row 1 = summary span (full width), row 2 = lightweight actions
-  // (归档 / 取消归档 / 收藏 / 取消收藏 / 待回看 / 取消待看), row 3 = heavier
-  // mutating actions (添加标签 / 清空标签 / 设置优先级 / 移动至工作区 /
-  // 迁移预设 / 删除会话). The summary text must NOT include
-  // "(当前筛选)" / "(current filter)" anymore.
-  assert.match(SRC, /\.sm-bulkBar\{box-sizing:border-box;display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
+test("panel: two rows of five batch controls with individually actionable halves", async t => {
+  assert.match(SRC, /\.sm-bulkBar\{box-sizing:border-box;display:grid;grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);
   assert.match(SRC, /\.sm-bulkBar \.sm-bulkSummary\{grid-column:1\/\-1;/);
-  // Summary no longer mentions "当前筛选" / "current filter"
-  assert.ok(!SRC.match(/项（当前筛选）/), "summary must not contain '（当前筛选）'");
-  assert.ok(!SRC.match(/\(current filter\)/), "summary must not contain '(current filter)'");
-  // No leftover spacer divider rule
-  assert.ok(!SRC.match(/\.sm-bulkBar \.sm-bulkBarRow\{/), "old sm-bulkBarRow spacer rule must be removed");
-  // Order in JSX: unreview comes right before tagsAdd (no spacer between them).
-  // JSX order: after the unreview button, the very next h("button", ...)
-  // call is the tagsAdd button (no spacer element between them). We
-  // find the unreview button's call, then scan forward to the next
-  // h("button" and assert it carries the tagsAdd label.
-  const unreviewCallIdx = SRC.indexOf('onAction("unreview")');
-  assert.ok(unreviewCallIdx > 0, "unreview button must exist in BulkActionBar");
-  const nextBtnIdx = SRC.indexOf('h("button", { type: "button", className: "sm-bulkBtn"', unreviewCallIdx);
-  assert.ok(nextBtnIdx > 0 && nextBtnIdx < unreviewCallIdx + 800,
-    "tagsAdd button must be the very next button after unreview (no spacer between them)");
-  assert.match(SRC.slice(unreviewCallIdx, nextBtnIdx + 200), /"sm-bulkBtn"[\s\S]{0,300}onOpenTagDialog[\s\S]{0,100}t\("bulk\.tagsAdd"\)/);
+  assert.ok(!SRC.match(/项（当前筛选）/));
+  assert.ok(!SRC.match(/\(current filter\)/));
+  assert.ok(!SRC.match(/\.sm-bulkBar \.sm-bulkBarRow\{/));
+  const app = await setup(t);
+  await app.click("批量处理");
+  const slot = nodes(app.tree, n => n.type?.name === "BulkActionBar")[0];
+  const render = props => app.mountComponent(slot.type, { ...slot.props, ...props }).tree;
+  const actionsOnly = tree => nodes(tree, n => n.type === "button" && n.props.className?.split(" ").includes("sm-bulkBtn"));
+  for (const props of [{ selectedCount: 0 }, { selectedCount: 2, busy: true }]) {
+    const toolbar = render(props);
+    const buttons = actionsOnly(toolbar);
+    assert.equal(buttons.length, 14);
+    assert.ok(buttons.every(n => n.props.disabled));
+    if (props.busy) assert.ok(nodes(toolbar, n => n.type === "button").every(n => n.props.disabled));
+  }
+  const actions = [];
+  const tree = render({
+    selectedCount: 2, onAction: (...args) => actions.push(args),
+    onOpenTagDialog: () => actions.push(["tags"]), onOpenPriorityDialog: () => actions.push(["priority"]),
+    onOpenMoveDialog: () => actions.push(["move"]), onOpenPresetDialog: () => actions.push(["preset"]),
+    onOpenModelDialog: () => actions.push(["model"])
+  });
+  const pairs = nodes(tree, n => n.props?.className === "sm-bulkPair");
+  assert.equal(pairs.length, 5);
+  assert.match(SRC, /\.sm-bulkPair \.sm-bulkBtn\{[^}]*flex:1 1 0\}/, "button halves must have equal width regardless of label length");
+  assert.ok(pairs.every(p => nodes(p, n => n.type === "button").length === 2));
+  for (const pair of pairs) {
+    const divider = pair.props.children[1];
+    assert.equal(divider.props.className, "sm-bulkDivider");
+    assert.equal(divider.props["aria-hidden"], "true");
+  }
+  const dividerStyle = SRC.match(/\.sm-bulkDivider\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(dividerStyle, /width:1px/);
+  assert.doesNotMatch(dividerStyle, /skew|rotate|border-inline/);
+  assert.equal(nodes(tree, n => n.props?.className === "sm-bulkSpacer" && n.props["aria-hidden"] === "true").length, 1);
+  const buttons = actionsOnly(tree);
+  assert.deepEqual(buttons.map(text), ["归档","取消","收藏","取消","待回看","取消","标签","清除","优先级","清除","移动至工作区","迁移预设","更换模型","删除会话"]);
+  assert.equal(new Set(buttons.slice(0,10).map(b => b.props["aria-label"])).size, 10);
+  for (const b of buttons) b.props.onClick();
+  assert.deepEqual(JSON.parse(JSON.stringify(actions)), [
+    ["archive"],["unarchive"],["favorite"],["unfavorite"],["review"],["unreview"],
+    ["tags"],["remove-tags",{ tags: [] }],["priority"],["set-priority",{ priority: null }],
+    ["move"],["preset"],["model"],["delete",null,true]
+  ]);
 });
 
 test("panel: bulk dialogs accept confirmLabel + danger and SessionManagerPanel passes them per-action", async t => {

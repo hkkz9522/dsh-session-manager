@@ -25,10 +25,8 @@ test("entry: selectModeEnabled is reset alongside other bulk state when the pane
 });
 
 test("entry: panel toolbar renders a bulk-mode toggle button in its own group", () => {
-  // The bulk-mode entry point lives in the toolbar row, sitting in
-  // its own sm-markFiltersGroup between the filter buttons and the
-  // bulk-toggle group (全选当前筛选 / 清空选择). It uses the
-  // standard sm-filterBtn pill style so it blends with the row.
+  // Only the mode toggle stays beside the filters. Selection controls
+  // belong to the separate batch toolbar.
   assert.match(SRC, /className: "sm-filterBtn"\s*\+\s*\(selectModeEnabled \? " sm-on" : ""\),[\s\S]{0,300}?onClick: toggleSelectMode/);
   assert.match(SRC, /"aria-pressed": selectModeEnabled/);
   // The header no longer carries the toggle (only the close button).

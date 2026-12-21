@@ -10,7 +10,7 @@ English | [中文](README.zh.md) | [Русский](README.ru.md)
 
 ## 0 Overview
 
-DeepSeek Harness session and workspace manager —— Workspaces: archive and visibility. Sessions: move, migrate presets, delete, favorite, review later, prioritize, tag, and annotate. Batch operations.
+Archive or restore workspaces in DeepSeek Harness, move sessions between workspaces and delete sessions you no longer need. Organize sessions with favorites, review flags, priorities, tags and notes. You can also migrate Agent presets, change models and set reasoning effort in bulk.
 
 The Web UI and Desktop app share the same plugin Host/client functionality; environment-specific installation notes are documented below.
 
@@ -18,7 +18,7 @@ The Web UI and Desktop app share the same plugin Host/client functionality; envi
 
 ### 1.1 Session lifecycle management
 
-- **Delete** is irreversible and always asks for confirmation. Deleting a parent session also deletes its descendant subagent sessions. You can delete saved sessions, including imported conversations, without opening them first.
+- **Delete** is irreversible and always asks for confirmation. Deleting a parent session also deletes its descendant subagent sessions. You can delete saved sessions, including imported conversations, without opening them first. On supported hosts, right-click a sidebar session or click its `⋯` menu and choose **Delete session**. Check the title, ID and affected descendants before confirming.
 - Deletion cancels Agent work and waits for idle completion and pending session writes, while the host owns Agent scope teardown. A failure or timeout stops further deletion and reports any partial completion.
 - **Projection cache cleanup**: session deletion also removes its checkpoint and retained legacy cache entry, including cascaded subagents and batch deletion. Delayed writes from the deleted lifecycle are blocked. Cleanup failures are reported as warnings; they do not undo session deletion. The configured DSH home may be a junction or symbolic link; links inside cache paths remain restricted.
 - **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings.
@@ -37,15 +37,20 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 - **Sidebar markers** show favorites, review flags and non-default priorities beside the timestamp. Hover for details. The Workspaces tab totals each category across active and archived sessions, excluding blank sessions, subagents and side conversations. Default P3 and zero counts stay hidden.
 - **Search** matches title, session ID, note and tags case-insensitively, trims whitespace, and never reads chat history.
 - **Filters and sorting** combine workspace (All / Ungrouped / specific), archive status (All / Active / Archived), run status, favorites, review later, tags, and priority. The **Run status** button cycles through any status, running, and not running. Sort by recently updated (default), least recently updated, newest created, oldest created, name ascending (A-Z), name descending (Z-A), or **priority (1 → 5)**.
-- **Priority** is a dropdown **1 Highest, 2 High, 3 Normal, 4 Low, 5 Lowest**, default **3 (Normal)**; legacy `null` priorities are normalized to 3.
+- **Priority** ranges from **1 (Highest)** to **5 (Lowest)**. An unset priority is equivalent to **P3 (Normal)**. Clearing priority restores P3 and preserves other annotations.
 - **Tags / Notes**: up to 20 tags per session (≤ 32 characters each) and a 2000-character note. Both English `,` and Chinese `，` are separators, whitespace is trimmed, duplicate tags are merged case-insensitively.
 - **AI-assisted tagging.** Choose **Copy Prompt** in the annotation editor and paste it into the conversation you want to organize. The prompt asks for searchable tags and a short note covering confirmed results and any agreed next step. It requests a priority only if you explicitly assigned one. Paste the JSON reply into the editor, choose **Import**, review the fields, then choose **Save annotations**. Omitting `priority` keeps the current setting.
 - Annotations live in plain text under the DSH home (`dsh-session-manager/annotations.v1.json`), keyed by session ID. Same-origin client instances stay in sync via `BroadcastChannel`. Saves are durable across crashes; revision conflicts surface a "load latest" prompt.
 
 ### 1.3 Bulk management
 
-- **Batch process mode**: click the toggle in the panel toolbar to reveal row checkboxes, a **Select all in filter / Clear selection** toolbar pair, and the bulk action bar. Exiting batch process clears the current selection.
-- Select up to 200 sessions to archive or restore them, edit annotations and priority, move them to a workspace, migrate their preset, or delete them. **Add tags** merges tags case-insensitively. If the merged list exceeds 20 tags, that session keeps its original tags and appears under **Failed**.
+- Click **Batch process** to show row checkboxes. The button changes to **Exit batch process** in place. **Select all in filter** and **Clear selection** appear beside the selection count inside the bulk action bar.
+- Select up to 200 sessions to archive or restore them, edit annotations and priority, move them to a workspace, migrate their preset, change their model, or delete them. **Add tags** merges tags case-insensitively. If the merged list exceeds 20 tags, that session keeps its original tags and appears under **Failed**.
+- A vertical line separates the two buttons in each first-row pair. Use the left side to archive, favorite, mark for review, add tags or set priority. The right side undoes the matching action, clears all tags or resets priority to the default P3.
+- **Change model** lists configured models by provider, including third-party models. Check the provider before confirming. Future requests may send existing conversation context to it. Changes apply on the next request. History, Agent presets and the profile default stay unchanged.
+- **Reasoning effort** offers only the levels the selected model supports from `low`, `medium`, `high`, `xhigh` and `max`. The model's default is preselected if available. Otherwise, choose a level. If none are available, the control stays hidden and the model uses its default behavior. Select the same model to change only the effort.
+- When changing models or reasoning effort, the plugin skips sessions with active work, pending interactions, queued input or uncertain state. Unloaded sessions require current V4 JSONL storage, with or without Zstd compression. Check individual results for locks, required migrations or missing host capabilities.
+- If a model change after an update reports that some features are not active yet, fully quit and restart DSH. Then select the model and reasoning effort again.
 - For deletion, review the selected sessions and the number of descendant subagents. **Delete** becomes available once the preview for the current selection succeeds.
 - While the host processes a batch, the panel shows a waiting message. When DSH processes archive or restore operations one session at a time, you can stop the remaining operations. The result groups sessions under **Success**, **Failed**, and **Skipped**. **Retry failed** targets only failed sessions and opens a fresh preview for deletion.
 
@@ -85,7 +90,7 @@ Open **Sessions & Workspaces** from the bottom of DSH's sidebar to browse all se
 
 ### 2.3 Bulk management
 
-The **Batch process** button in the session manager toolbar is the entry point: click it once to enter batch process (row checkboxes appear, the **Select all in filter / Clear selection** pair and the bulk action bar show up); click it again to exit batch process.
+Click **Batch process** on the right of the filter bar. Use **Select all in filter** to select matching sessions. **Clear selection** unchecks the rows and keeps the controls open. **Exit batch process** clears the selection and closes the bulk action bar.
 
 ### 2.4 Settings Card
 
@@ -160,7 +165,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
-| **v0.3.0-rc.4** | `0.8.2` | Desktop |
+| **v0.3.0-rc.4** | `0.8.3`, `0.8.2` | Desktop |
 | **v0.3.0-rc.2** | `0.8.1` | Desktop |
 | **v0.3.0-rc.1** | `0.8.0` | Desktop |
 | **v0.2.2-rc.5** | `0.7.14`, `0.7.13`, `0.7.12`, `0.7.11`, `0.7.10`, `0.7.9` | Desktop |
@@ -195,7 +200,9 @@ git diff --check
 
 Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs these checks on Windows / Linux with Node 22.15.0 / 24.
 
-Optional integration check: run `node scripts/smoke-test.mjs` against a running DSH Web-profile test instance. It contacts a real service and is not part of the default unit test suite.
+To run the optional DSH `0.3.0-rc.4` integration tests, point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing that version's full runtime dependencies. Set `DSH_TEST_VERSION=0.3.0-rc.4` and run `npm test`. These tests cover the projection cache, session moves and forks, and model and reasoning effort selections after reopening a session.
+
+You can also run `node scripts/smoke-test.mjs` against a running, isolated DSH Web test instance. This script contacts a live service.
 
 ### Permanent deletion event
 

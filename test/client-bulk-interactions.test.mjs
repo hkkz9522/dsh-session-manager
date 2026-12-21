@@ -33,7 +33,7 @@ async function clickBulkAction(app, label) {
   assert.ok(bar, "batch toolbar is visible");
   const mounted = app.mountComponent(bar.type, bar.props);
   try {
-    const button = mounted.find(node => node.type === "button" && text(node) === label);
+    const button = mounted.find(node => node.type === "button" && (node.props["aria-label"] || text(node)) === label);
     assert.ok(button && !button.props.disabled, label + " is available");
     button.props.onClick();
   } finally {
@@ -51,14 +51,17 @@ test("batch mode exposes an empty selection, clear keeps it open, and exit drops
   const boxes = () => app.find(n => n.type === "input" && n.props.type === "checkbox");
   assert.equal(boxes().length, 0);
   assert.equal(component(app, "BulkActionBar"), undefined);
+  assert.equal(app.find(n => n.type === "button" && ["全选筛选", "清空选择"].includes(text(n))).length, 0);
   await app.clickLabel("进入批量管理模式");
   assert.equal(boxes().length, sessions.length);
-  assert.ok(component(app, "BulkActionBar"));
-  assert.equal(app.control("清空选择").props.disabled, true);
+  const bar = component(app, "BulkActionBar");
+  const view = app.mountComponent(bar.type, bar.props);
+  assert.equal(view.find(n => n.props?.["aria-label"] === "清空选择").props.disabled, true);
+  view.dispose();
 
   await selectRow(app, "Gamma");
   assert.deepEqual(checkedIds(app), ["gamma"]);
-  await app.clickLabel("清空选择");
+  await clickBulkAction(app, "清空选择");
   assert.deepEqual(checkedIds(app), []);
   assert.equal(boxes().length, sessions.length);
   assert.ok(component(app, "BulkActionBar"));
@@ -85,7 +88,8 @@ test("Shift selection uses visible row order and toggles a fully selected range"
 
 test("filtering the selected rows also narrows the IDs sent to the batch endpoint", async t => {
   const app = await setup(t);
-  await app.clickLabel("全选筛选");
+  await app.clickLabel("进入批量管理模式");
+  await clickBulkAction(app, "全选筛选");
   await app.change("搜索标题、ID、标签或备注", "Beta");
   await app.change("搜索标题、ID、标签或备注", "");
   assert.deepEqual(checkedIds(app), ["beta"]);
@@ -100,11 +104,11 @@ test("select all accepts exactly 200 visible sessions and preserves the previous
   const app = await setup(t, { sessions: many });
   await app.clickLabel("进入批量管理模式");
   await selectRow(app, "extra");
-  await app.clickLabel("全选筛选");
+  await clickBulkAction(app, "全选筛选");
   assert.match(text(app.tree), /批量操作最多支持 200 项/);
   assert.deepEqual(checkedIds(app), ["id-200"]);
   await app.change("搜索标题、ID、标签或备注", "group");
-  await app.clickLabel("全选筛选");
+  await clickBulkAction(app, "全选筛选");
   await clickBulkAction(app, "收藏");
   const [request] = batchRequests(app);
   assert.deepEqual([...request.sessionIds].sort(), many.slice(0, 200).map(s => s.id).sort());
@@ -337,6 +341,29 @@ test("an outstanding host batch shows a waiting status without offering cancella
   reply.resolve({ ok: true, result: { items: [{ sessionId: "alpha", status: "success" }] } });
   await app.flush();
   assert.ok(component(app, "BatchResultDialog"));
+});
+
+test("clear priority sends a legacy-compatible P3 while preserving the clear intent on retry", async t => {
+  const app = await setup(t, { fetchBatch: ({ sessionIds, payload }) => ({
+    ok: true, result: { items: sessionIds.map(sessionId => ({
+      sessionId, status: Number(payload.priority) === 3 && sessionId === "alpha" ? "success" : "failed"
+    })) }
+  }) });
+  await app.clickLabel("进入批量管理模式");
+  await selectRow(app, "Alpha");
+  await selectRow(app, "Beta");
+  await clickBulkAction(app, "清除优先级");
+  const payload = { priority: 3 };
+  assert.deepEqual(batchRequests(app), [{ action: "set-priority", sessionIds: ["alpha", "beta"], payload }]);
+  const result = component(app, "BatchResultDialog");
+  assert.equal(result.props.actionLabel, "清除优先级");
+  result.props.onRetry(["beta"]);
+  await app.flush();
+  const preview = component(app, "BatchPreviewDialog");
+  assert.equal(preview.props.confirmLabel, "清除优先级");
+  preview.props.onExecute();
+  await app.flush();
+  assert.deepEqual(batchRequests(app)[1], { action: "set-priority", sessionIds: ["beta"], payload });
 });
 
 test("bulk priority prompts for a value and submits the chosen priority on confirmation", async t => {
