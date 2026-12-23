@@ -641,9 +641,9 @@ test("v0.8.0 UI polish: search clear button, segmented filter, SVG note/close ic
     "自动检查更新", "侧边栏入口：仅图标", "侧边栏入口：已归档快捷入口", "侧边栏：会话标记"
   ]);
   assert.match(CLIENT_CSS, /\.sm-settingsCheckbox input\[type="checkbox"\]:checked::after\{transform:translateX\(15px\)\}/);
-  assert.match(CLIENT_CSS, /\.sm-switch\{position:relative;width:34px;height:19px;flex:0 0 34px;/);
-  assert.match(CLIENT_CSS, /\.sm-switchThumb\{[^}]*transition:transform \.18s cubic-bezier\(\.4,0,\.2,1\)/);
-  assert.match(CLIENT_CSS, /\.sm-switchChecked \.sm-switchThumb\{transform:translateX\(15px\)\}/);
+  assert.doesNotMatch(CLIENT_CSS, /\.sm-switch(?:Thumb|Checked)?\{/);
+  assert.match(CLIENT_CSS, /\.sm-workspaceArchive\[aria-busy=true\]/);
+  assert.match(CLIENT_CSS, /\.sm-workspaceVisibility\[aria-disabled=true\]/);
 
   // 7. Favorite (star) and Review Later (clock) both render unified outline --sm-accent SVGs when active
   await app.clickLabel("收藏会话: Alpha Session");

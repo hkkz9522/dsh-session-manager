@@ -16,6 +16,7 @@ const result = spawnSync(process.execPath, [npm, "pack", "--dry-run", "--json", 
 });
 if (result.status !== 0) throw new Error(result.stderr || result.error?.message || "npm pack failed");
 const files = new Set(JSON.parse(result.stdout)[0].files.map(file => file.path));
+assert.ok(files.has("lib/workspace-group-store.js"), "missing workspace group store");
 for (const runtime of ["session-lifecycle.js", "worktree-safety.js", "plugin-update.js", "session-model.js", "session-inspection.js"]) {
   assert.ok(files.has("lib/compat/" + runtime), "missing compatibility runtime: " + runtime);
 }

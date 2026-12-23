@@ -119,7 +119,9 @@ test("workspace archive: search, filter, and sort on workspace management page",
   app.dispose();
 });
 
-test("workspace archive: toggle switch archives workspace and its sessions with confirmation", async () => {
+const archiveButton = row => nodes(row, n => n.type === "button" && n.props?.className?.includes("sm-workspaceArchive"))[0];
+
+test("workspace archive: archive icon archives workspace and its sessions without a second confirmation", async () => {
   const archivedViaCommands = [];
   const app = await mountClient({
     sessions: [
@@ -143,11 +145,12 @@ test("workspace archive: toggle switch archives workspace and its sessions with 
   await app.flush();
 
   let wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  let toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
-  assert.equal(toggle.props["aria-checked"], true, "switch should be checked initially (active)");
-  assert.equal(toggle.props.title, undefined, "switch must have no hover title");
+  let toggle = archiveButton(wsRow);
+  assert.equal(toggle.props["aria-label"], "归档: Alpha");
+  assert.equal(nodes(toggle, n => n.type?.name === "WorkspaceArchiveIcon")[0].props.unarchive, false);
+  assert.equal(toggle.props.title, undefined, "use the shared tooltip rather than a native title");
 
-  // Click toggle to turn OFF -> archive workspace directly without confirmation
+  // Archive immediately after the running-session check
   await toggle.props.onClick();
   await app.flush();
 
@@ -160,10 +163,11 @@ test("workspace archive: toggle switch archives workspace and its sessions with 
   assert.equal(archivedViaCommands[0].opts?.stopActivity, false);
   assert.equal(archivedViaCommands[1].id, "s2");
 
-  // Verify switch is now unchecked (archived)
+  // The same button now offers to restore the workspace
   wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
-  assert.equal(toggle.props["aria-checked"], false, "switch should now be unchecked (archived)");
+  toggle = archiveButton(wsRow);
+  assert.equal(toggle.props["aria-label"], "移出归档: Alpha");
+  assert.equal(nodes(toggle, n => n.type?.name === "WorkspaceArchiveIcon")[0].props.unarchive, true);
 
   // Badge is shown
   assert.ok(text(wsRow).includes("已归档"));
@@ -270,20 +274,20 @@ test("workspace archive: unarchive restores workspace and previously workspace-a
   await app.flush();
 
   let wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  let toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
-  assert.equal(toggle.props["aria-checked"], false);
+  let toggle = archiveButton(wsRow);
+  assert.equal(toggle.props["aria-label"], "移出归档: Alpha");
 
-  // Turn ON -> restore
+  // Restore only sessions archived with the workspace
   await toggle.props.onClick();
   await app.flush();
 
   // Verify unarchive called for both sessions
   assert.deepEqual(unarchivedViaCommands.sort(), ["s1", "s2"].sort());
 
-  // Verify switch is now checked
+  // Verify the active workspace now offers archive
   wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
-  assert.equal(toggle.props["aria-checked"], true);
+  toggle = archiveButton(wsRow);
+  assert.equal(toggle.props["aria-label"], "归档: Alpha");
 
   app.dispose();
 });
@@ -314,9 +318,9 @@ test("workspace archive: individually archived sessions stay archived on workspa
   navTabs[1].props.onClick();
   await app.flush();
 
-  // Toggle switch OFF (archive) directly without confirmation
+  // Archive directly without confirmation
   let wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  let toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
+  let toggle = archiveButton(wsRow);
   await toggle.props.onClick();
   await app.flush();
 
@@ -327,9 +331,9 @@ test("workspace archive: individually archived sessions stay archived on workspa
   const record = app.exports.workspaceArchiveStore.getRecord("ws1");
   assert.deepEqual([...record.sessionIds], ["s1"], "only s1 was archived by the workspace archive action");
 
-  // Toggle switch ON (restore)
+  // Restore the workspace
   wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
+  toggle = archiveButton(wsRow);
   await toggle.props.onClick();
   await app.flush();
 
@@ -358,7 +362,7 @@ test("workspace archive: refuses archiving if an unarchived session is currently
   await app.flush();
 
   const wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  const toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
+  const toggle = archiveButton(wsRow);
   toggle.props.onClick();
   await app.flush();
 
@@ -993,9 +997,10 @@ test("ui dropdowns: unified art styling and container interactivity", async () =
   // session filter selects are also wrapped in <div>
   assert.match(SRC, /className:\s*"sm-panelSelects"[\s\S]*?h\("div",\s*\{\s*className:\s*"sm-viewField"\s*\}/);
 
-  // SmSwitch does not call preventDefault on onMouseDown
-  const smSwitchDef = SRC.match(/function SmSwitch\([\s\S]*?\n    \}/)?.[0] || "";
-  assert.ok(smSwitchDef && !smSwitchDef.includes("onMouseDown"), "SmSwitch must not define onMouseDown");
+  // The click control leaves focus and mouse-down behavior to the native button.
+  const archiveButtonDef = SRC.match(/const archiveButton = retryLabel[\s\S]*?className: "sm-rowBtnLabel"/)?.[0];
+  assert.ok(archiveButtonDef && !archiveButtonDef.includes("onMouseDown"));
+  assert.doesNotMatch(SRC, /function SmSwitch\(/);
 
   // Panel modal preserves non-modal overlayLayer
   assert.match(SRC, /className:\s*"sm-overlayLayer"/);
@@ -1447,13 +1452,14 @@ test("workspace archive refuses unknown prior membership before changing session
   assert.equal(app.exports.workspaceArchiveStore.getRecord("ws"), null);
 });
 
-test("workspace switch animation: keeps SmSwitch mounted while host save is in flight and falls back to retry only on failure", async t => {
+test("workspace archive: keeps archive button mounted while host save is in flight and falls back to retry only on failure", { timeout: 3500 }, async t => {
   const ws = { id: "ws1", name: "Alpha", path: "D:/work/alpha", updatedAt: 500, sessionIds: ["s1"] };
-  let resolveSave;
+  const { promise: saving, resolve: resolveSave } = Promise.withResolvers();
+  t.after(() => resolveSave({ ok: false }));
   const app = await mountClient({
     sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
     workspaces: [ws],
-    saveWorkspaceRecord: () => new Promise(resolve => { resolveSave = resolve; })
+    saveWorkspaceRecord: () => saving
   });
   t.after(() => app.dispose());
   app.ctx.uiWorkspace.archiveSession = async () => {};
@@ -1464,7 +1470,7 @@ test("workspace switch animation: keeps SmSwitch mounted while host save is in f
   await app.flush();
 
   let wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  let toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
+  let toggle = archiveButton(wsRow);
   const togglePromise = toggle.props.onClick();
   await app.flush();
 
@@ -1472,10 +1478,11 @@ test("workspace switch animation: keeps SmSwitch mounted while host save is in f
   assert.equal(app.exports.workspaceArchiveStore.getRecord("ws1")?.needsSave, true);
 
   wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  toggle = nodes(wsRow, n => n.props?.role === "switch")[0];
-  assert.ok(toggle, "SmSwitch must stay mounted while save is in flight");
-  assert.equal(toggle.props.visualChecked, false);
-  assert.equal(toggle.props.loading, true);
+  toggle = archiveButton(wsRow);
+  assert.ok(toggle, "archive button must stay mounted while save is in flight");
+  assert.equal(toggle.props.disabled, true);
+  assert.equal(toggle.props["aria-busy"], true);
+  assert.equal(nodes(toggle, n => n.type?.name === "WorkspaceArchiveIcon")[0].props.loading, true);
   assert.equal(nodes(wsRow, n => n.type === "button" && text(n) === "重试保存").length, 0);
 
   resolveSave({ ok: false, error: "disk full" });
@@ -1484,11 +1491,11 @@ test("workspace switch animation: keeps SmSwitch mounted while host save is in f
 
   assert.equal(app.exports.workspaceArchiveStore.isBusy("ws1"), false);
   wsRow = nodes(app.tree[0], n => n.props?.["data-workspace-id"] === "ws1")[0];
-  assert.equal(nodes(wsRow, n => n.props?.role === "switch").length, 0);
+  assert.equal(archiveButton(wsRow), undefined);
   assert.equal(nodes(wsRow, n => n.type === "button" && text(n) === "重试保存").length, 1);
 });
 
-test("workspace switch animation: delays spinner until 300ms and clears pending timer cleanly", async t => {
+test("workspace archive button: delays spinner until 300ms and clears pending timer cleanly", async t => {
   const timers = [];
   let nextId = 10;
   const clearedIds = [];
@@ -1508,28 +1515,23 @@ test("workspace switch animation: delays spinner until 300ms and clears pending 
   timers.length = 0;
   clearedIds.length = 0;
 
-  const sHost = app.mountComponent(app.exports.SmSwitch, {
-    checked: true,
-    visualChecked: false,
-    loading: true,
-    ariaLabel: "切换工作区归档状态: Alpha"
-  });
+  const sHost = app.mountComponent(app.exports.WorkspaceArchiveIcon, { unarchive: true, loading: true });
   t.after(() => sHost.dispose());
 
-  const switchBtn = sHost.find(n => n.props?.role === "switch");
-  assert.equal(switchBtn.props["aria-busy"], true);
-  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-switchSpinner")).length, 0, "spinner must not render on initial click frame");
+  assert.equal(sHost.tree.type, "svg");
+  assert.equal(sHost.find(n => n.type === "polyline" && n.props.points === "10 12 12 10 14 12")?.type, "polyline");
+  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-workspaceSpinner")).length, 0, "spinner must not render on initial click frame");
   assert.equal(timers.length, 1);
   assert.equal(timers[0].ms, 300);
 
   timers[0].fn();
   sHost.render();
-  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-switchSpinner")).length, 1, "spinner renders after 300ms delay");
+  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-workspaceSpinner")).length, 1, "spinner renders after 300ms delay");
 
   sHost.props = { ...sHost.props, loading: false };
   sHost.render();
   assert.ok(clearedIds.includes(timers[0].id));
-  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-switchSpinner")).length, 0, "spinner hides once loading completes");
+  assert.equal(sHost.findAll(n => n.props?.className?.includes("sm-workspaceSpinner")).length, 0, "spinner hides once loading completes");
 
   sHost.props = { ...sHost.props, loading: true };
   sHost.render();
@@ -1539,7 +1541,7 @@ test("workspace switch animation: delays spinner until 300ms and clears pending 
   assert.equal(timers[1].cleared, true, "fast completion before 300ms cancels pending spinner timer");
 });
 
-test("workspace switch animation: markBusy and clearing needsSave keep DSH workspaces.list snapshot stable without redundant listener calls", async t => {
+test("workspace archive: markBusy and clearing needsSave keep DSH workspaces.list snapshot stable without redundant listener calls", async t => {
   const app = await mountClient({
     sessions: [{ id: "s1", displayTitle: "Session 1", updatedAt: 1000 }],
     workspaces: [
@@ -1579,13 +1581,12 @@ test("workspace switch animation: markBusy and clearing needsSave keep DSH works
   assert.strictEqual(model.getSnapshot(), snapArchived, "clearing needsSave preserves view snapshot reference");
 });
 
-test("workspace switch animation: CSS preserves GPU thumb transform, full-opacity active loading state, and row transition specificity", async () => {
+test("workspace actions: buttons keep a stable size and loading feedback, with no switch", async () => {
   const SRC = (await import("node:fs")).readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
   const cssStart = SRC.indexOf("const css = [");
   const css = eval("[" + SRC.slice(cssStart + "const css = [".length, SRC.indexOf('].join("");', cssStart)) + "]").join("");
-  const switchRule = css.match(/\.sm-switch\{([^}]*)\}/)?.[1] || "";
-  assert.ok(switchRule && !/overflow\s*:\s*hidden/.test(switchRule), ".sm-switch must not clip thumb shadow with overflow:hidden");
-  assert.match(css, /\.sm-switch\.sm-switchLoading\{opacity:1;cursor:pointer\}/);
-  assert.match(css, /\.sm-switchThumb\{[^}]*transform:translateX\(0\)[^}]*transition:transform \.18s cubic-bezier\(\.4,0,\.2,1\)/);
+  assert.doesNotMatch(css, /\.sm-switch/);
+  assert.match(css, /\.sm-workspaceArchive\[aria-busy=true\]\{opacity:1;cursor:progress\}/);
+  assert.match(css, /\.sm-workspaceSpinner\{[^}]*width:14px;height:14px;[^}]*animation:sm-spin/);
   assert.match(css, /\.sm-panelDialog \.sm-workspaceRow\{transition:background \.12s ease,border-color \.12s ease,opacity \.18s ease\}/);
 });
