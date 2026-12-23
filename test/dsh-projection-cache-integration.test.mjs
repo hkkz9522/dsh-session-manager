@@ -3,23 +3,16 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dshTestRuntime } from './helpers/dsh-runtime.mjs';
 import { mountPlugin } from './helpers/plugin-harness.mjs';
 
 // Optional integration with exact upstream packages installed outside this repo.
 // DSH_MODULE_ROOT=<node_modules> DSH_TEST_VERSION=<exact version> node --test <this file>
-const moduleRoot = process.env.DSH_MODULE_ROOT ?? process.env.DSH_RC1_MODULE_ROOT;
-const version = process.env.DSH_TEST_VERSION ?? '0.2.2-rc.1';
+const { version, skip, load } = dshTestRuntime({ cacheOnly: true });
 test(`${version} real cache/storage: deletion wins over an already pending write, disposal, and restart`, {
-  skip: !moduleRoot,
+  skip,
   timeout: 15_000
 }, async t => {
-  const load = async name => {
-    const root = join(moduleRoot, '@deepseek-ai', name);
-    const manifest = JSON.parse(await fs.readFile(join(root, 'package.json'), 'utf8'));
-    assert.equal(manifest.version, version);
-    return import(pathToFileURL(join(root, 'lib/index.js')).href);
-  };
   const { JsonStorageBackend } = await load('dsh-storage-json');
   const { DomainFacility } = await load('dsh-storage-domain');
   const { SessionProjectionCache, projectionCacheDomainSpec } = await load('dsh-session-projection-cache');

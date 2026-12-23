@@ -2,7 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.8.3 — Unreleased
+## 0.8.4 — Unreleased
+
+- Targets DeepSeek Harness Desktop `0.3.0-rc.5`. Optional integration tests now share one expected DSH version and check each loaded DSH package against it.
+- Session row actions now use full opacity whenever they are available. Selected marks retain their accent color and disabled actions stay dimmed.
+- Preserved session titles and activity times on startup when a DSH checkpoint lags the log. Older hosts with a cold rebuild API keep their existing repair path. [#87](https://github.com/hkkz9522/dsh-session-manager/issues/87)
+- Added **Check session titles** to find missing titles and incorrectly blank sessions from read-only log views. Open a result to let DSH refresh the cache on a later save.
+- Added workspace groups in the manager and the single and batch move pickers. Create, rename, reorder and dissolve groups, assign workspaces individually or in batches, and search across groups. Group membership survives restarts and archiving. [#88](https://github.com/hkkz9522/dsh-session-manager/issues/88)
+- Click a workspace name to filter the sessions page. Batch selection excludes hidden rows and collapsed groups.
+- Hide or show all workspaces in a group from the sidebar with its eye button. The manager keeps every workspace available. This local preference leaves archive state, running tasks and the open session unchanged.
+- Replaced the workspace switch with **Archive / Unarchive**, an **eye** for individual sidebar visibility and **⋯** for group assignment, in that order. Showing a group keeps individually hidden workspaces hidden.
+
+## 0.8.3 — 2026-12-21
 
 - Verified compatibility with DeepSeek Harness Desktop `0.3.0-rc.4`.
 - Added **Delete session** to DSH's session menu, accessible by right-clicking a sidebar row or using its `⋯` button. The confirmation shows the target ID and reuses the existing descendant preview. Switching sessions during deletion now keeps the newly selected session visible. [#86](https://github.com/hkkz9522/dsh-session-manager/issues/86)

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dshTestRuntime } from "./helpers/dsh-runtime.mjs";
 import { mountPlugin } from "./helpers/plugin-harness.mjs";
 
 const next = { provider: "third-party", model: "shared" };
@@ -277,15 +277,11 @@ test("#85 cold: release acquired writer even on drift, incomplete tail, ownershi
   }
 });
 
+const { version, skip, load } = dshTestRuntime();
 for (const compression of ["none","zstd"]) {
-  test("#85 rc.4 " + compression + " history: new selection survives reopen, actions do not change history or defaults", {
-    skip: !process.env.DSH_MOVE_MODULE_ROOT, timeout: 15000
+  test(`#85 DSH ${version} ${compression} history: new selection survives reopen, actions do not change history or defaults`, {
+    skip, timeout: 15000
   }, async t => {
-    const load = async name => {
-      const root = join(process.env.DSH_MOVE_MODULE_ROOT,"@deepseek-ai",name);
-      if (name !== "cordis") assert.equal(JSON.parse(await readFile(join(root,"package.json"),"utf8")).version, "0.3.0-rc.4");
-      return import(pathToFileURL(join(root,"lib/index.js")).href);
-    };
     const { Context } = await load("cordis");
     const { JsonlSessionPersistence } = await load("dsh-session-persistence-jsonl");
     const { PersistedSessionDataService } = await load("dsh-session-data-persisted");

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import { readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { pathToFileURL } from "node:url";
+import { dshTestRuntime } from "./helpers/dsh-runtime.mjs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { encodeFsSessionSegment, encodeProjectSegment } from "../lib/session-files.js";
@@ -144,16 +144,11 @@ async function createHostFixture(t, options = {}) {
 
 // Optional, isolated integration with the official runtime. This needs more
 // packages than the cache test, so its module root is independently opt-in.
+const { version, skip, load } = dshTestRuntime();
 for (const compression of ["none", "zstd"]) {
-  test("DSH 0.3.0-rc.4 live writer, fork and reopen after move (" + compression + ")", {
-    skip: !process.env.DSH_MOVE_MODULE_ROOT, timeout: 15_000
+  test(`DSH ${version} live writer, fork and reopen after move (${compression})`, {
+    skip, timeout: 15_000
   }, async t => {
-    const load = async name => {
-      const root = join(process.env.DSH_MOVE_MODULE_ROOT, "@deepseek-ai", name);
-      const pkg = JSON.parse(await fs.readFile(join(root, "package.json"), "utf8"));
-      if (name !== "cordis") assert.equal(pkg.version, "0.3.0-rc.4", name);
-      return import(pathToFileURL(join(root, "lib/index.js")).href);
-    };
     const { Context } = await load("cordis");
     const { Session } = await load("dsh-session-store");
     const { PersistedSessionDataService } = await load("dsh-session-data-persisted");
@@ -503,7 +498,7 @@ test("client DSH 0.3.0-rc.1 adaptations: side hidden, rewind kept, useSessionSta
 
   // 3. Package icon exists and the client reports the release version.
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.8.3");
+  assert.equal(pkg.version, "0.8.4");
   assert.equal(CLIENT_SRC.match(/const CURRENT_VERSION = "([^"]+)";/)?.[1], pkg.version);
   assert.equal(pkg.icon, "./icon.svg");
   assert.ok(existsSync(new URL("../icon.svg", import.meta.url)));

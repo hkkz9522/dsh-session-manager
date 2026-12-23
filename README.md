@@ -10,7 +10,7 @@ English | [中文](README.zh.md) | [Русский](README.ru.md)
 
 ## 0 Overview
 
-Archive or restore workspaces in DeepSeek Harness, move sessions between workspaces and delete sessions you no longer need. Organize sessions with favorites, review flags, priorities, tags and notes. You can also migrate Agent presets, change models and set reasoning effort in bulk.
+Group, archive or restore workspaces in DeepSeek Harness, move sessions between workspaces and delete sessions you no longer need. Organize sessions with favorites, review flags, priorities, tags and notes. You can also migrate Agent presets, change models and set reasoning effort in bulk.
 
 The Web UI and Desktop app share the same plugin Host/client functionality; environment-specific installation notes are documented below.
 
@@ -69,12 +69,29 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 ### 1.5 Workspace Archiving and Management
 
 - **Two-page tab switching**: Seamlessly switch between "Session Management" and "Workspace Management" in the dialog header, preserving each page's distinct search, filter, and sort states.
-- **Workspace list**: Displays all registered workspaces with title/name, physical path, session count, latest activity timestamp computed from member sessions, and right-side toggle switch.
-- **Search, filter, and sort**: Case-insensitive search across name and path; filter by All / Active / Archived; sort by Recently Updated, Earliest Updated, Name A-Z, or Name Z-A; counter display and adaptive toolbar wrapping.
-- **Toggle switch and archiving**:
-  - **Turn OFF (Archive)**: Pre-checks session activity (rejects safely if any session is running), cascades archiving to all unarchived member sessions, hides workspace from DSH native sidebar, and attempts to restore sessions changed by this operation if a later session fails.
-  - **Turn ON (Restore)**: Removes archive mark, restores workspace in native sidebar, unarchives member sessions previously archived by the workspace operation while keeping individually archived sessions intact. Creating an identical-path workspace restores visibility automatically.
-- **Native sidebar hiding without ungrouped spill**: Employs derived snapshot interception with session ID unioning into `archivedSessionIds` so hidden workspace sessions never spill into "Ungrouped", supporting dark/light themes and persistent recovery across DSH restarts.
+- The workspace list shows each registered workspace, its session count and latest activity. Hover over a name to see its path or click it to filter the sessions page.
+- Search by name, path or group and filter by archive status. Sort by activity, name or manual order within a group. Batch mode supports archiving and restoring workspaces.
+- Each row has three actions, from left to right.
+  - **Archive / Unarchive** uses the session list icons. Archiving includes all unarchived sessions in the workspace. Running sessions block the operation. The plugin tries to undo partial changes on failure. Unarchiving restores only sessions archived with the workspace. Adding the same path again clears the workspace archive flag.
+  - The **eye** hides or shows one workspace and its sessions in this client's sidebar. Sessions keep their archive status and running tasks continue. If the workspace is archived or its group is hidden, restore the workspace or show the group first. Showing a group preserves individual hiding preferences.
+  - **⋯** sets the workspace group. When no group exists, this opens **New group** with the workspace preselected.
+
+### 1.6 Workspace groups
+
+In **Workspaces**, choose **New group**, enter a name and optionally select workspaces. Switch between **List** and **Groups**. Click a group to expand or collapse it, or a workspace name to see its sessions. The DSH sidebar keeps its own structure. Folders on disk stay unchanged.
+
+- Click the **eye icon** beside a group or use **⋯** to hide or show all its workspaces in the sidebar, including filtered-out members. This preference is local to the client. Sessions remain accessible through the manager and explicit search. Hiding does not archive sessions, stop tasks or close the current session. Workspaces inherit visibility when joining a group. Leaving or dissolving a group removes that restriction. Archived items stay archived.
+- Use **⋯** on a workspace row or **Set group** in batch mode to assign, move or remove workspaces. Each workspace belongs to at most one group. Archiving and restoring preserve membership.
+- Use **⋯** on the group heading to rename, reorder or dissolve it. Dissolving moves members back to **Ungrouped workspaces** and keeps all sessions and files. **No workspace** on the Sessions page means a session has no workspace.
+- Search by group, workspace name or path. Matching groups expand temporarily. Clearing the search restores the prior view. Select all and Shift selection include only visible rows. To reorder members, clear the search, show all archive states, choose **Manual order** and use **⋯** on a member.
+- Single and batch moves offer **Folders** and **Groups**. Only workspaces are valid destinations. Folders nest within their own group, even if a parent directory belongs to another group.
+- Groups and order are stored in `dsh-session-manager/workspace-groups.v1.json` under DSH home. View and collapse preferences are local to the client. Removing a workspace registration clears its membership. Registering that path again creates a new, ungrouped workspace.
+
+### 1.7 Check session titles
+
+On DSH 0.3.0-rc.5 the plugin preserves cached titles on startup. An unopened session can still show “Untitled” or a folder name if a previous version cleared its cache or a move, preset migration or model change invalidated it.
+
+Choose **Check session titles** at the bottom of Sessions. Each read-only check covers up to 20 candidates. Choose **Check more** for the next batch. Results show the original title when available in the log. Open a result to let DSH refresh its cache on a later save. Restore archived items first. The check never edits a log, renames a session or starts one automatically. It skips large, active, changing or unreadable sessions.
 
 ## 2 UI entry points
 
@@ -84,7 +101,7 @@ The right side of the title area exposes actions for the **current session**: **
 
 ### 2.2 Sessions and workspaces management entry and interface
 
-Open **Sessions & Workspaces** from the bottom of DSH's sidebar to browse all sessions and workspaces. Click a session title to open it; there is no separate Open button. Row actions, including **Migrate preset**, use icons with hover descriptions and accessible labels. The session tab supports switching workspaces, searching by title / ID / notes / tags, filtering, and sorting; the workspace tab supports searching, sorting, bulk actions, and visibility toggling.
+Open **Sessions & Workspaces** from the bottom of the DSH sidebar. Click a session title to open it. Search by title, ID, notes or tags and filter by workspace. The Workspaces tab lets you manage archives, sidebar visibility and groups separately.
 
 **Archived** beside **Sessions & Workspaces** opens the archived list across all workspaces. The regular entry still opens all sessions. Selecting an individually archived title restores and opens it. Restore an archived workspace before opening its sessions. You can turn off sidebar markers and the archive shortcut independently in settings.
 
@@ -165,6 +182,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **v0.3.0-rc.5** | `0.8.4` | Desktop |
 | **v0.3.0-rc.4** | `0.8.3`, `0.8.2` | Desktop |
 | **v0.3.0-rc.2** | `0.8.1` | Desktop |
 | **v0.3.0-rc.1** | `0.8.0` | Desktop |
@@ -200,7 +218,7 @@ git diff --check
 
 Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs these checks on Windows / Linux with Node 22.15.0 / 24.
 
-To run the optional DSH `0.3.0-rc.4` integration tests, point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing that version's full runtime dependencies. Set `DSH_TEST_VERSION=0.3.0-rc.4` and run `npm test`. These tests cover the projection cache, session moves and forks, and model and reasoning effort selections after reopening a session.
+Optional integration tests default to DSH `0.3.0-rc.5`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening.
 
 You can also run `node scripts/smoke-test.mjs` against a running, isolated DSH Web test instance. This script contacts a live service.
 

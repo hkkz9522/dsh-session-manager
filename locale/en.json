@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session manager",
-    "description": "Archive or restore DSH workspaces, move or delete sessions and organize them with favorites, review flags, priorities, tags and notes. Change models, reasoning effort and Agent presets in bulk.",
+    "description": "Group, archive or restore DSH workspaces. Check missing titles, move or delete sessions and organize them with favorites, review flags, priorities, tags and notes. Change models, reasoning effort and Agent presets in bulk.",
     "detail": "README.md"
   }
 }
