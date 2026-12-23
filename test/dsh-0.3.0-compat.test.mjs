@@ -357,7 +357,7 @@ test("host origin 'side' vs 'rewind': side hidden/non-movable/cascade-deleted, r
   assert.ok(f.entities[1].sessionIds.includes("rewind-1"), "rewind session must NOT be deleted with source");
 });
 
-test("host projection cache (DSH 0.3.0-rc.1 without coldSnapshot/cachedSnapshot): live write, cold delete, and boot stale invalidation", async (t) => {
+test("#87 DSH 0.3 without coldSnapshot preserves boot checkpoints and still synchronizes explicit moves", async (t) => {
   const writeCalls = [];
   const tableData = new Map();
   const deletedKeys = [];
@@ -390,8 +390,16 @@ test("host projection cache (DSH 0.3.0-rc.1 without coldSnapshot/cachedSnapshot)
     id: "fresh-cold",
     events: [{ seq: 0, type: "session/title" }, { seq: 1, type: "turn/start" }],
   });
-  tableData.set("stale-cold", { asOfSeq: 0, values: {} });
+  tableData.set("stale-cold", { asOfSeq: 0, values: { title: "Still useful" } });
   tableData.set("fresh-cold", { asOfSeq: 1, values: {} });
+  await f.stage({ id: "unknown", events: [{ type: "packed", data: "x".repeat(3000) }] });
+  tableData.set("unknown", { values: { sessionListMetadata: { blank: true } } });
+  let probes = 0;
+  f.persistence.stat = async id => {
+    probes++;
+    if (id === "stale-cold") tableData.set(id, { asOfSeq: 2, values: { title: "Concurrent write" } });
+    return id === "unknown" ? { sizeBytes: 3000 } : undefined;
+  };
 
   // 2. Cold session to move after boot
   const coldMove = await f.stage({ id: "cold-move" });
@@ -404,8 +412,12 @@ test("host projection cache (DSH 0.3.0-rc.1 without coldSnapshot/cachedSnapshot)
   f.liveWriters.set("live-move", { header: liveHeader });
 
   await f.plugin.boot();
-  assert.ok(deletedKeys.includes("stale-cold"), "boot sweep deletes stale cache record when recordSeq < logSeq");
-  assert.ok(!deletedKeys.includes("fresh-cold"), "boot sweep preserves up-to-date cache record");
+  assert.deepEqual(deletedKeys, [], "boot must never delete the cold list's only title source");
+  assert.equal(probes, 0, "no unnecessary log probing or races with concurrent checkpoints");
+  assert.equal(tableData.get("stale-cold").values.title, "Still useful");
+  assert.equal(tableData.get("unknown").values.sessionListMetadata.blank, true);
+  assert.ok(tableData.has("fresh-cold"));
+  assert.ok(f.entities[0].sessionIds.includes("stale-cold"), "workspace repair still runs");
 
   // Cold move invalidates stale cache entry via table.delete
   deletedKeys.length = 0;

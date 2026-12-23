@@ -231,15 +231,16 @@ test("issue #28: dialog flows stay intact and every dialog surface still portals
   const dialog = nodes(app.tree, node => node.type?.name === "ConfirmDialog" && node.props?.title === "删除会话")[0];
   assert.ok(dialog, "clicking the row delete button must still open the confirmation dialog");
 
-  // Source guard: the panel and all four dialog components must keep routing
+  // Source guard: the panel and all five dialog components must keep routing
   // their surface through renderInOverlay(), i.e. nothing may go back to
   // rendering a document-level surface inside its slot subtree.
   const source = readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
   assert.equal(
     (source.match(/return renderInOverlay\(/g) || []).length,
-    4,
-    "the four dialog components must each portal their surface"
+    5,
+    "the five dialog components must each portal their surface"
   );
+  assert.match(source, /function PanelDialog\([\s\S]*?return renderInOverlay\(h\("div", \{\s*className: "sm-overlayLayer sm-auxLayer"/);
   assert.match(
     source,
     /const panelModal = renderInOverlay\(h\("div", \{\s*\n\s*className: "sm-overlayLayer"/,

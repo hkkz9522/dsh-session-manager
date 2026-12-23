@@ -610,7 +610,9 @@ test("panel: bulk action button labels are clean (no trailing '...') and consist
   const enStart = SRC.indexOf("const en = {");
   assert.ok(zhStart > 0 && enStart > 0 && enStart > zhStart);
   const zhBlock = SRC.substring(zhStart, enStart);
-  const enBlock = SRC.substring(enStart, enStart + 12000);  // generous slice
+  const ruStart = SRC.indexOf("const ru = {", enStart);
+  assert.ok(ruStart > enStart);
+  const enBlock = SRC.substring(enStart, ruStart);
   for (const [key, want] of Object.entries(required)) {
     const re = new RegExp('"' + key + '":\\s*"([^"]+)"');
     const zhMatch = zhBlock.match(re);
