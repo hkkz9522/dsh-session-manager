@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { mountPlugin } from "./helpers/plugin-harness.mjs";
 import { dshTestRuntime } from "./helpers/dsh-runtime.mjs";
+import { logIdentity, physicalLog } from "../lib/compat/blank-log.js";
 import { encodeProjectSegment, encodeFsSessionSegment } from "../lib/session-files.js";
 
 async function fixture(t, ids = ["a", "b"]) {
@@ -78,6 +79,38 @@ test("#91 inspection counts verified blank rows and accounts for every other id"
     assert.equal(result.blanks.length, 0);
     assert.equal(result.skips.length, 3);
   }
+});
+
+test("#91 the previewed log identity includes the device reported by its open handle", async t => {
+  const f = await fixture(t, ["a"]);
+  const snapshot = await f.backend.stat("a");
+  const log = await physicalLog({ homePath: f.ctx.dshHomePath }, snapshot, new AbortController().signal);
+  const handle = await fs.open(f.file("a"), "r");
+  try {
+    const stat = await handle.stat({ bigint: true });
+    assert.equal(log.identity, [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("/"));
+    const pathInfo = await fs.lstat(f.file("a"), { bigint: true });
+    assert.equal(logIdentity(f.file("a"), pathInfo), log.identity);
+    for (const key of ["dev", "ino", "size", "mtimeNs", "ctimeNs"]) {
+      const changed = Object.assign(Object.create(pathInfo), { [key]: stat[key] + 1n });
+      assert.throws(() => logIdentity(f.file("a"), changed, stat), { reason: "changed" }, key);
+    }
+  } finally { await handle.close(); }
+});
+
+test("#91 replacing a previewed log with an identical copy invalidates cleanup", async t => {
+  const f = await fixture(t, ["a"]);
+  const { previewToken } = (await f.preview()).data.result;
+  assert.ok(previewToken);
+  const path = f.file("a");
+  const copy = join(f.home, "copy");
+  await fs.copyFile(path, copy);
+  await fs.rename(copy, path);
+  const { items } = (await f.clean(previewToken)).data.result;
+  assert.equal(items[0].status, "skipped");
+  assert.equal(items[0].reason, "changed");
+  assert.deepEqual(f.removed, []);
+  await fs.stat(path);
 });
 
 test("#91 only previewed, unchanged cold logs are removed and reported once", async t => {
