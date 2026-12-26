@@ -41,3 +41,22 @@ test("#89 bulk chips toggle only the proposed additions", async t => {
   assert.equal(mounted.find(n => n.type === "textarea").props.value, "答疑");
   assert.equal(app.annotations.a.tags[0], "One");
 });
+
+test("#90 scan details are collapsed and confirmation stays blocked", async t => {
+  const app = mountClient({ sessions, current: "a", fetchDeletePreview: () => ({
+    ok: false, error: "raw file paths", scanIssues: { count: 2, details: ["record 1", "record 2"] }
+  }) });
+  t.after(() => app.dispose());
+  await app.flush();
+  await app.clickLabel("删除会话: A");
+  const node = app.find(n => n.type?.name === "ConfirmDialog")[0];
+  assert.ok(node.props.confirmDisabled);
+  assert.equal(typeof node.props.onRetry, "function");
+  assert.match(node.props.warning, /2 项会话/);
+  assert.ok(!node.props.warning.includes("raw file paths"));
+  const dialog = app.mountComponent(node.type, node.props);
+  t.after(() => dialog.dispose());
+  const details = dialog.find(n => n.type === "details");
+  assert.ok(details && !details.props.open);
+  assert.match(text(details), /record 1.*record 2/);
+});
