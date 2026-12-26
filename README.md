@@ -39,6 +39,7 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 - **Filters and sorting** combine workspace (All / Ungrouped / specific), archive status (All / Active / Archived), run status, favorites, review later, tags, and priority. The **Run status** button cycles through any status, running, and not running. Sort by recently updated (default), least recently updated, newest created, oldest created, name ascending (A-Z), name descending (Z-A), or **priority (1 → 5)**.
 - **Priority** ranges from **1 (Highest)** to **5 (Lowest)**. An unset priority is equivalent to **P3 (Normal)**. Clearing priority restores P3 and preserves other annotations.
 - **Tags / Notes**: up to 20 tags per session (≤ 32 characters each) and a 2000-character note. Both English `,` and Chinese `，` are separators, whitespace is trimmed, duplicate tags are merged case-insensitively.
+- **Existing tags** are available in Tags/Notes from the title bar and session manager. Click to select or deselect, or type new tags. In bulk Add tags, deselecting a tag leaves existing session tags intact.
 - **AI-assisted tagging.** Choose **Copy Prompt** in the annotation editor and paste it into the conversation you want to organize. The prompt asks for searchable tags and a short note covering confirmed results and any agreed next step. It requests a priority only if you explicitly assigned one. Paste the JSON reply into the editor, choose **Import**, review the fields, then choose **Save annotations**. Omitting `priority` keeps the current setting.
 - Annotations live in plain text under the DSH home (`dsh-session-manager/annotations.v1.json`), keyed by session ID. Same-origin client instances stay in sync via `BroadcastChannel`. Saves are durable across crashes; revision conflicts surface a "load latest" prompt.
 
@@ -92,6 +93,19 @@ In **Workspaces**, choose **New group**, enter a name and optionally select work
 On DSH 0.3.0-rc.5 the plugin preserves cached titles on startup. An unopened session can still show “Untitled” or a folder name if a previous version cleared its cache or a move, preset migration or model change invalidated it.
 
 Choose **Check session titles** at the bottom of Sessions. Each read-only check covers up to 20 candidates. Choose **Check more** for the next batch. Results show the original title when available in the log. Open a result to let DSH refresh its cache on a later save. Restore archived items first. The check never edits a log, renames a session or starts one automatically. It skips large, active, changing or unreadable sessions.
+
+### 1.8 Review and clean up hidden blank sessions
+
+**Check session titles** reports recoverable, verified blank and skipped sessions separately. Expand skipped items to see the reasons.
+
+1. Click **Blank sessions** next to **Review later** to show only candidates matching the workspace filter, up to 20 per page. Click again to return to the regular list. New, current and in-use sessions appear as soon as DSH marks them blank. Archived sessions, placeholders, child sessions, side conversations and rewinds are excluded.
+2. Choose **Open** to review a session. **Current** and **Running** entries are view-only. **In use** means DSH still holds the session and its contents cannot be verified. **Verified blank** means the log passed a read-only check.
+3. **Check again** refreshes usage status and rechecks the logs on this page. Previous results stay visible while selection and cleanup are disabled. Rechecking, changing pages or workspaces, or a change in usage status clears the selection.
+4. **Select all** selects every available entry on this page, **including those with warnings**. Choose **Clean up selected** and review the workspaces, IDs, creation times, warnings and affected child count. **Deletion is permanent.**
+
+If every entry passes the cleanup preview, choose **Confirm cleanup**. The plugin checks each log again under a write lease and skips any that changed. This path accepts only V4 JSONL or Zstd initialization logs up to 256 KiB both stored and decoded.
+
+If any entry requires regular deletion, the button reads **Delete**. Regular deletion can remove messages, queued input, attachments, annotations and associated child sessions. Mixed selections require one confirmation. The plugin cleans up verified blanks first. If regular deletion then fails, completed cleanup still stands.
 
 ## 2 UI entry points
 
@@ -164,6 +178,8 @@ After changing plugin dependencies, `package.json`, bundle configuration, or oth
 ## 4 Safety and behavior
 
 - **Deletion is permanent**, so the UI always asks for confirmation. The API checks the session ID, directory boundary and artifact header before deletion; traversal, symlinks and junctions are refused.
+- Deletion previews group errors by directory and keep details collapsed. If a compressed V4 child session header lacks only its final newline, the plugin can still delete unrelated sessions after verifying the checksum, identity and parent chain. Deletion remains blocked for related sessions or ambiguous relationships. No damaged file is rewritten.
+- Blank cleanup uses separate `POST /blank-preview` and `POST /blank-cleanup` endpoints. Preview 1–20 distinct `sessionIds`. Submit the IDs marked `ready` in preview order with the single-use, two-minute `previewToken`. Regular deletion tokens cannot be used here.
 - Move and preset migration keep the live session / agent alive; only deletion cancels and disposes the session. Move updates the stored `cwd` and the existing live writer's header.
 - Moves preserve DSH's persistent POSIX `session.lock`. The destination uses a hard link to the same inode, and the old directory can remain with just this lock. A busy cold-session lease, a different destination lock, or an unexpected source file such as a backup stops the move.
 - The management list hides subagent and side conversations (`origin: "subagent" | "side"`), while the move API rejects them (and cascading deletion cleans up descendant subagent/side sessions together with their parent). Rewind sessions (`origin: "rewind"`) remain normal visible sessions and are not cascade-deleted with an archived source. Blank sessions without a persisted artifact cannot be moved.
@@ -182,7 +198,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
-| **v0.3.0-rc.5** | `0.8.4` | Desktop |
+| **v0.3.0-rc.5** | `0.8.5`, `0.8.4` | Desktop |
 | **v0.3.0-rc.4** | `0.8.3`, `0.8.2` | Desktop |
 | **v0.3.0-rc.2** | `0.8.1` | Desktop |
 | **v0.3.0-rc.1** | `0.8.0` | Desktop |
@@ -216,9 +232,9 @@ npm run check:package
 git diff --check
 ```
 
-Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs these checks on Windows / Linux with Node 22.15.0 / 24.
+Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs syntax checks, tests and package checks on Windows and Linux with Node 22.15.0 and 24.
 
-Optional integration tests default to DSH `0.3.0-rc.5`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening.
+Optional integration tests default to DSH `0.3.0-rc.5`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening. Cleanup tests use JSONL and Zstd logs to verify that sessions with a message before the first turn or an active writer are preserved.
 
 You can also run `node scripts/smoke-test.mjs` against a running, isolated DSH Web test instance. This script contacts a live service.
 
@@ -232,7 +248,7 @@ ctx.on("session-manager/session-deleted", async ({ sessionId }) => {
 });
 ```
 
-The event follows permanent deletion and workspace detachment. It covers single, batch, and cascaded deletion, with descendants announced before their parent. Make handlers idempotent because a repeated delete can send the same ID again. Await your own persistence and avoid calling back into Session Manager mutations from the handler. The delete request waits up to three seconds per notification. A rejection or timeout produces a cleanup warning and preserves the successful deletion result. A timed-out handler can still finish later.
+The plugin sends the event after single, batch and cascaded deletion and after blank session cleanup. In a cascade, descendants are announced before their parent. Make handlers idempotent because a repeated delete can send the same ID again. Await your own persistence and avoid calling back into Session Manager mutations from the handler. The delete request waits up to three seconds per notification. A rejection or timeout produces a cleanup warning and preserves the successful deletion result. A timed-out handler can still finish later.
 
 Release history is in [CHANGELOG.md](CHANGELOG.md).
 

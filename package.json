@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-manager",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "icon": "./icon.svg",
   "description": "Group DeepSeek Harness workspaces, check missing session titles, move and organize sessions. Change models, reasoning effort and Agent presets in bulk. | DSH 会话与工作区管理。支持工作区分组、异常会话检查、跨工作区移动、归档、删除、收藏、待回看、优先级、标签和备注，可批量更换模型、设置思考等级和迁移预设。",
   "license": "MIT",

@@ -2,7 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.8.4 — Unreleased
+## 0.8.5 — Unreleased
+
+- Continues to target DeepSeek Harness Desktop `0.3.0-rc.5`.
+- Pick existing tags from the session editor or the bulk Add tags dialog. Type new tags alongside them. [#89](https://github.com/hkkz9522/dsh-session-manager/issues/89)
+- A compressed V4 child session header missing only its final newline no longer blocks unrelated deletions if the checksum, identity and parent chain can be verified. Related or uncertain deletions remain blocked. The preview groups errors and folds the technical details. [#90](https://github.com/hkkz9522/dsh-session-manager/issues/90)
+- Use **Blank sessions** to review, open or clean up candidates, including sessions that could not be verified. New and in-use sessions appear without a restart or a previous visit. **Select all** includes warned rows on this page and excludes current and running sessions. One confirmation shows which entries will use regular deletion, the linked sessions at risk and which verified blanks receive a final check under a write lease. [#91](https://github.com/hkkz9522/dsh-session-manager/issues/91)
+- **Check again** keeps the toolbar and previous results in place while blank sessions are rechecked.
+
+## 0.8.4 — 2026-12-23
 
 - Targets DeepSeek Harness Desktop `0.3.0-rc.5`. Optional integration tests now share one expected DSH version and check each loaded DSH package against it.
 - Session row actions now use full opacity whenever they are available. Selected marks retain their accent color and disabled actions stay dimmed.

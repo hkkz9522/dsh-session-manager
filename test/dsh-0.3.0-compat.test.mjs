@@ -498,7 +498,7 @@ test("client DSH 0.3.0-rc.1 adaptations: side hidden, rewind kept, useSessionSta
 
   // 3. Package icon exists and the client reports the release version.
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.8.4");
+  assert.equal(pkg.version, "0.8.5");
   assert.equal(CLIENT_SRC.match(/const CURRENT_VERSION = "([^"]+)";/)?.[1], pkg.version);
   assert.equal(pkg.icon, "./icon.svg");
   assert.ok(existsSync(new URL("../icon.svg", import.meta.url)));
