@@ -1,0 +1,110 @@
+name: Publish to npm
+run-name: npm ${{ inputs.version }} (${{ inputs.dry_run && 'dry run' || 'publish' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact stable version in package.json (without v)
+        type: string
+        required: true
+      dry_run:
+        description: Check the release without publishing
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+env:
+  GIT_TERMINAL_PROMPT: "0"
+  GCM_INTERACTIVE: "0"
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+  NPM_CONFIG_BROWSER: "false"
+  NPM_CONFIG_FETCH_RETRIES: "0"
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      integrity: ${{ steps.pack.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check target and preview the public package
+        id: pack
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:GITHUB_REPOSITORY -cne 'hkkz9522/dsh-session-manager' -or $env:GITHUB_REF -cne 'refs/heads/main') {
+            throw 'Only the upstream main branch can publish.'
+          }
+          $pkg = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
+          if ($pkg.name -cne 'dsh-session-manager' -or $pkg.version -cne $env:VERSION -or $env:VERSION -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw 'Enter the exact stable version from package.json.'
+          }
+          $latest = Invoke-RestMethod -Uri 'https://registry.npmjs.org/dsh-session-manager/latest' -TimeoutSec 15
+          if ([version]$pkg.version -le [version]$latest.version) {
+            throw "The requested version must be newer than $($latest.version)."
+          }
+          $json = npm publish --dry-run --access public --ignore-scripts --json
+          if ($LASTEXITCODE -ne 0) { throw 'npm publish --dry-run failed.' }
+          $preview = $json | ConvertFrom-Json
+          $pack = $preview.'dsh-session-manager' ?? $preview
+          if ($pack.id -cne "$($pkg.name)@$($pkg.version)" -or -not $pack.integrity) { throw 'Unexpected package.' }
+          $pack.files.path
+          Write-Output "$($pack.id)  $($pack.integrity)"
+          "integrity=$($pack.integrity)" >> $env:GITHUB_OUTPUT
+
+  validate:
+    needs: preview
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [preview, validate]
+    if: ${{ inputs.dry_run == false && github.ref == 'refs/heads/main' && github.repository == 'hkkz9522/dsh-session-manager' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Verify the preview and publish using npm trusted publishing
+        shell: pwsh
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.preview.outputs.integrity }}
+        run: |
+          if (-not $env:ACTIONS_ID_TOKEN_REQUEST_URL -or -not $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+            throw 'GitHub OIDC is unavailable.'
+          }
+          $json = npm pack --dry-run --ignore-scripts --json
+          if ($LASTEXITCODE -ne 0) { throw 'npm pack failed.' }
+          $pack = $json | ConvertFrom-Json
+          if (-not $env:EXPECTED_INTEGRITY -or $pack.integrity -cne $env:EXPECTED_INTEGRITY) {
+            throw 'The package differs from the dry run.'
+          }
+          $head = git -c http.lowSpeedLimit=512 -c http.lowSpeedTime=15 ls-remote --exit-code origin refs/heads/main
+          if ($LASTEXITCODE -ne 0 -or ($head -split '\s+')[0] -cne $env:GITHUB_SHA) {
+            throw 'The main branch changed. Start a new run.'
+          }
+          npm publish --access public --ignore-scripts

@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 0.8.5 — Unreleased
+## 0.8.5 — 2026-12-26
 
 - Continues to target DeepSeek Harness Desktop `0.3.0-rc.5`.
 - Pick existing tags from the session editor or the bulk Add tags dialog. Type new tags alongside them. [#89](https://github.com/hkkz9522/dsh-session-manager/issues/89)
