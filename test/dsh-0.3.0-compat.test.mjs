@@ -211,7 +211,7 @@ for (const compression of ["none", "zstd"]) {
       const { events } = await reader.read();
       assert.equal(reader.header.cwd, f.ws2Path);
       assert.deepEqual(events.map(event => event.seq), [0, 1, 2, 3]);
-      assert.equal(events[1].type, "working-directory/change");
+      assert.equal(events[1].type, "workspace-root/change");
       assert.equal(events[1].data.cwd, f.ws2Path);
       assert.equal(events[2].data.agentPreset, "chat");
       assert.equal(events[3].data.agentPreset, "standard");
