@@ -83,7 +83,8 @@ test("plain header reader ignores history, but strict reader rejects a torn fina
 test("V4 header is read identically to V3 (reader is version-agnostic)", async t => {
   const home = await sandbox(t);
   const path = join(home, "session.v4.jsonl.zstd");
-  const v4Header = { id: "s-v4", cwd: "D:\\1Workspace\\AI\\Codex", version: 4, agentPreset: "standard", delegationDepth: 0 };
+  const cwd = ".\\workspaces\\demo";
+  const v4Header = { id: "s-v4", cwd, version: 4, agentPreset: "standard", delegationDepth: 0 };
   const headerLine = JSON.stringify(v4Header) + "\n";
   const userMsg = JSON.stringify({ type: "user/message", seq: 1, time: 1, data: { content: [{ type: "text", text: "hi" }] } }) + "\n";
   const bytes = Buffer.concat([frame(headerLine), frame(userMsg)]);
@@ -93,7 +94,7 @@ test("V4 header is read identically to V3 (reader is version-agnostic)", async t
   assert.equal(got.version, 4);
   assert.equal(got.agentPreset, "standard");
   assert.equal(got.delegationDepth, 0);
-  assert.equal(got.cwd, "D:\\1Workspace\\AI\\Codex");
+  assert.equal(got.cwd, cwd);
 });
 
 test("V3-only artifact remains readable when V4 entry precedes it in ARTIFACT_NAMES", async t => {

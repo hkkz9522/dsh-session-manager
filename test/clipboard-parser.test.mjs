@@ -52,7 +52,7 @@ test("recovers from prose-and-fence wrappers around a 20-tag Chinese payload", (
       "自动续轮免Enter", "pnpm-12.4.1字段", "package.json本地改动",
       "DSH仓库路径配置", "启动器目录迁移", "临时测试pwsh验证", "fetch失败错误处理"
     ],
-    note: "路径 D:\\1Workspace\\AI\\DSH\\dsh-launch\\，仓库 D:\\Program Package\\deepseek-harness\\"
+    note: "路径 .\\tools\\dsh-launch\\，仓库 ..\\Program Package\\deepseek-harness\\"
   };
   const wrapped = "以下是整理结果：\n\n"
     + "```json\n"
