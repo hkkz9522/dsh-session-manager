@@ -7,6 +7,7 @@ import { dshTestRuntime } from "./helpers/dsh-runtime.mjs";
 
 test("the integration default matches the single Desktop target for this release in all READMEs", async () => {
   const { version } = dshTestRuntime({ env: {} });
+  assert.equal(version, "0.4.0-rc.2");
   assert.equal(dshTestRuntime({ cacheOnly: true, env: {} }).version, version);
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const release = "`" + pkg.version + "`";
@@ -14,6 +15,7 @@ test("the integration default matches the single Desktop target for this release
     const doc = await readFile(new URL("../" + file, import.meta.url), "utf8");
     const rows = doc.split(/\r?\n/).filter(row => row.startsWith("| **v") && row.includes(release));
     assert.deepEqual(rows, [`| **v${version}** | ${release} | Desktop |`], file);
+    assert.ok(doc.includes("| **v0.4.0-rc.1** | `0.8.6` | Desktop |"), file);
     assert.ok(doc.includes("| **v0.3.0-rc.5** | `0.8.5`, `0.8.4` | Desktop |"), file);
   }
 });

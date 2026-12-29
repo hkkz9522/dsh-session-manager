@@ -16,7 +16,7 @@ body:
     attributes:
       label: "dsh-session-manager 版本 / Version"
       description: "请填写当前安装的插件版本。 / Please provide the installed plugin version."
-      placeholder: "例如 / e.g. 0.8.6"
+      placeholder: "例如 / e.g. 0.8.7"
     validations:
       required: true
 
@@ -25,7 +25,7 @@ body:
     attributes:
       label: "DSH 版本 / DSH Version"
       description: "请填写当前使用的 DeepSeek Harness 版本。 / Please provide the DeepSeek Harness version you are using."
-      placeholder: "例如 / e.g. 0.4.0-rc.1"
+      placeholder: "例如 / e.g. 0.4.0-rc.2"
     validations:
       required: true
 

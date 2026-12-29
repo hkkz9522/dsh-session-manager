@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.8.7 — 2026-12-30
+
+- Target DeepSeek Harness Desktop `0.4.0-rc.2` and use that version by default for the optional integration tests.
+- Keep the Cancel and Delete buttons in place while checking for associated subagent sessions in the session manager, header, sidebar and bulk deletion dialog ([#94](https://github.com/hkkz9522/dsh-session-manager/issues/94)). A successful check now explicitly reports when there are no associated sessions.
+- Show error details and retry controls in the warning area. A response received after a timeout can no longer enable deletion.
+- Verify the running and installed versions after an update. If DSH still runs the previous version, the update dialog, settings and npm tooltip prompt for a restart even when the host reports the update as applied.
+
 ## 0.8.6 — 2026-12-29
 
 - Target DeepSeek Harness Desktop `0.4.0-rc.1`. Resolve workspace folders through the default environment and use workspace IDs for membership. Thanks to [BalderSKY](https://github.com/hkkz9522/dsh-session-manager/pull/93) for the initial fix and regression cases for [#92](https://github.com/hkkz9522/dsh-session-manager/issues/92).

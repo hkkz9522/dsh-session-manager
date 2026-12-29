@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 export function dshTestRuntime({ cacheOnly = false, env = process.env } = {}) {
   const legacy = cacheOnly && !env.DSH_MODULE_ROOT && env.DSH_RC1_MODULE_ROOT;
   const root = cacheOnly ? env.DSH_MODULE_ROOT || legacy : env.DSH_MOVE_MODULE_ROOT;
-  const version = env.DSH_TEST_VERSION ?? (legacy ? "0.2.2-rc.1" : "0.4.0-rc.1");
+  const version = env.DSH_TEST_VERSION ?? (legacy ? "0.2.2-rc.1" : "0.4.0-rc.2");
 
   async function load(name, file = "lib/index.js") {
     const dir = join(root, "@deepseek-ai", name);

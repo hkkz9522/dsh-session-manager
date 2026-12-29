@@ -19,6 +19,7 @@ The Web UI and Desktop app share the same plugin Host/client functionality; envi
 ### 1.1 Session lifecycle management
 
 - **Delete** is irreversible and always asks for confirmation. Deleting a parent session also deletes its descendant subagent sessions. You can delete saved sessions, including imported conversations, without opening them first. On supported hosts, right-click a sidebar session or click its `⋯` menu and choose **Delete session**. Check the title, ID and affected descendants before confirming.
+- The confirmation dialog shows the number of associated subagent sessions or tells you when none were found. You can only confirm after the check succeeds. The Cancel and Delete buttons stay in place when the result arrives. If the check fails, expand the error details or retry.
 - On DSH 0.4, regular deletion stops activity for the confirmed session and its descendants, waits for writes to finish and reserves the entire set with the host. If a session is busy, deletion of that set does not start. If deletion fails partway through, the plugin reports which sessions were deleted and which remain. Completed deletions are permanent.
 - **Projection cache cleanup**: session deletion also removes its checkpoint and retained legacy cache entry, including cascaded subagents and batch deletion. Delayed writes from the deleted lifecycle are blocked. Cleanup failures are reported as warnings; they do not undo session deletion. The configured DSH home may be a junction or symbolic link; links inside cache paths remain restricted.
 - **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings.
@@ -58,6 +59,7 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 ### 1.4 Plugin updates and settings
 
 - **Self-update check**: An **npm icon button** in the panel header checks for updates and displays a notification dot when a new version is available. One-click updates use DSH's native update operation when available, with a fallback for older hosts. Install-source protection, registry selection, persistent status, post-install checks, and restart/refresh prompts remain available; failures report rollback or manual recovery status.
+- After installation, the plugin compares the running version with the installed version. If they differ, let your tasks finish, then quit and reopen DSH. Refreshing the page alone may still load the old version. The plugin never restarts DSH automatically.
 - **Automatic checks** run when the page is idle. Successful results are reused for 24 hours, with a 30-minute cooldown after failures. A manual check bypasses both intervals. Only the host contacts the selected registry.
 - **Settings Card**: Registered under DSH Settings (`settings.plugin.item`). Displays current version, latest version, inline check/update buttons, an auto-check toggle, and GitHub repository link.
 - The **gear** at the bottom of the session manager opens preferences and project links. Use the **npm** icon at the top to view versions or update the plugin.
@@ -90,7 +92,7 @@ In **Workspaces**, choose **New group**, enter a name and optionally select work
 
 ### 1.7 Check session titles
 
-On DSH 0.4.0-rc.1 and 0.3.0-rc.5 the plugin preserves cached titles on startup. An unopened session can still show “Untitled” or a folder name if a previous version cleared its cache or a move, preset migration or model change invalidated it.
+On DSH 0.4.0-rc.2, 0.4.0-rc.1 and 0.3.0-rc.5 the plugin preserves cached titles on startup. An unopened session can still show “Untitled” or a folder name if a previous version cleared its cache or a move, preset migration or model change invalidated it.
 
 Choose **Check session titles** at the bottom of Sessions. Each read-only check covers up to 20 candidates. Choose **Check more** for the next batch. Results show the original title when available in the log. Open a result to let DSH refresh its cache on a later save. Restore archived items first. The check never edits a log, renames a session or starts one automatically. It skips large, active, changing or unreadable sessions.
 
@@ -203,6 +205,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **v0.4.0-rc.2** | `0.8.7` | Desktop |
 | **v0.4.0-rc.1** | `0.8.6` | Desktop |
 | **v0.3.0-rc.5** | `0.8.5`, `0.8.4` | Desktop |
 | **v0.3.0-rc.4** | `0.8.3`, `0.8.2` | Desktop |
@@ -240,7 +243,7 @@ git diff --check
 
 Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs syntax checks, tests and package checks on Windows and Linux with Node 22.15.0 and 24.
 
-Optional integration tests default to DSH `0.4.0-rc.1`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening. Cleanup tests use JSONL and Zstd logs to verify that sessions with a message before the first turn or an active writer are preserved. Workspace tests rebuild the registry and check the working directory, environment, missing-folder recovery and deletion reservations.
+Optional integration tests default to DSH `0.4.0-rc.2`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening. Cleanup tests use JSONL and Zstd logs to verify that sessions with a message before the first turn or an active writer are preserved. Workspace tests rebuild the registry and check the working directory, environment, missing-folder recovery and deletion reservations.
 
 You can also run `node scripts/smoke-test.mjs` against a running, isolated DSH Web test instance. This script contacts a live service.
 
