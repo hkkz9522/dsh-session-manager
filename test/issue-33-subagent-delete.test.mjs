@@ -636,3 +636,52 @@ test("batch delete preview accepts a literal comma in a parent ID", async t => {
   assert.equal(data.ok, true);
   assert.deepEqual(data.result.subagents.map(s => s.id), ["child"]);
 });
+
+for (const scenario of ["complete", "unavailable", "reserved", "stop-failed", "partial"]) {
+  test("0.4 stops a confirmed tree and reserves every member before deletion: " + scenario, async t => {
+    const f = await fixture(t);
+    const root = await f.stage({ id: "root" });
+    const leaf = await f.stage({ id: "child", header: { origin:"side", parentSession:"root" } });
+    const order = [], released = [], stopped = [], gone = [];
+    f.registry.environments = {};
+    f.persistence.capabilities = () => ({ delete:scenario !== "unavailable" });
+    f.persistence.reserveDeletion = async id => {
+      order.push("reserve " + id);
+      if (scenario === "reserved" && id === "child") throw Error("occupied");
+      const path = id === "root" ? root.path : leaf.path;
+      return { id, dir:dirname(path), async delete() {
+        if (scenario === "partial" && id === "root") throw Error("failed");
+        order.push("delete " + id);
+        await fs.unlink(path);
+      }, async release() { released.push(id); } };
+    };
+    f.ctx.parallel = async (event, payload) => {
+      if (event === "workspace/session-stop") {
+        stopped.push(payload.sessionIds);
+        if (scenario === "stop-failed") throw Error("stop failed");
+      }
+      if (event === "workspace/session-deleted") gone.push(...payload.sessionIds);
+    };
+    const res = await f.mount().confirmedDelete("/delete", { sessionId:"root" });
+    if (scenario === "unavailable") assert.deepEqual(stopped, []);
+    else assert.deepEqual(stopped, [["root","child"]]);
+    if (scenario === "complete") {
+      assert.equal(res.status,200,res.data.error);
+      assert.deepEqual(order,["reserve root","reserve child","delete child","delete root"]);
+      assert.deepEqual(gone,["child","root"]);
+    } else {
+      assert.equal(res.data.ok,false);
+      await fs.stat(root.path);
+      if (scenario === "partial") {
+        assert.deepEqual(gone,["child"]);
+        assert.deepEqual(res.data.deletedSubagents,["child"]);
+      } else {
+        await fs.stat(leaf.path);
+        assert.deepEqual(gone,[]);
+        assert.ok(!order.some(item=>item.startsWith("delete ")));
+      }
+    }
+    assert.deepEqual(released.sort(),scenario === "reserved" ? ["root"] :
+      scenario === "complete" || scenario === "partial" ? ["child","root"] : []);
+  });
+}
