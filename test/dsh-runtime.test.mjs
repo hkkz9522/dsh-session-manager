@@ -13,7 +13,8 @@ test("the integration default matches the single Desktop target for this release
   for (const file of ["README.md", "README.zh.md", "README.ru.md"]) {
     const doc = await readFile(new URL("../" + file, import.meta.url), "utf8");
     const rows = doc.split(/\r?\n/).filter(row => row.startsWith("| **v") && row.includes(release));
-    assert.deepEqual(rows, [`| **v${version}** | ${release}, \`0.8.4\` | Desktop |`], file);
+    assert.deepEqual(rows, [`| **v${version}** | ${release} | Desktop |`], file);
+    assert.ok(doc.includes("| **v0.3.0-rc.5** | `0.8.5`, `0.8.4` | Desktop |"), file);
   }
 });
 

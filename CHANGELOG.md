@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.8.6 — Unreleased
+
+- Target DeepSeek Harness Desktop `0.4.0-rc.1`. Resolve workspace folders through the default environment and use workspace IDs for membership. Thanks to [BalderSKY](https://github.com/hkkz9522/dsh-session-manager/pull/93) for the initial fix and regression cases for [#92](https://github.com/hkkz9522/dsh-session-manager/issues/92).
+- Single and bulk moves check the destination, synchronize the working directory and environment, and preserve archived membership. Moving a session with a recorded workspace root now updates the directory used after restart.
+- **Check missing folders** in **Check session titles** finds offline sessions missing a working directory. Review each destination before restoring. Each restore saves a backup of the original log.
+- Reserve the confirmed deletion set before removing any member on DSH 0.4. Keep blank-session cleanup separate and notify the host about completed deletions.
+
 ## 0.8.5 — 2026-12-26
 
 - Continues to target DeepSeek Harness Desktop `0.3.0-rc.5`.

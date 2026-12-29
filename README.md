@@ -19,10 +19,10 @@ The Web UI and Desktop app share the same plugin Host/client functionality; envi
 ### 1.1 Session lifecycle management
 
 - **Delete** is irreversible and always asks for confirmation. Deleting a parent session also deletes its descendant subagent sessions. You can delete saved sessions, including imported conversations, without opening them first. On supported hosts, right-click a sidebar session or click its `⋯` menu and choose **Delete session**. Check the title, ID and affected descendants before confirming.
-- Deletion cancels Agent work and waits for idle completion and pending session writes, while the host owns Agent scope teardown. A failure or timeout stops further deletion and reports any partial completion.
+- On DSH 0.4, regular deletion stops activity for the confirmed session and its descendants, waits for writes to finish and reserves the entire set with the host. If a session is busy, deletion of that set does not start. If deletion fails partway through, the plugin reports which sessions were deleted and which remain. Completed deletions are permanent.
 - **Projection cache cleanup**: session deletion also removes its checkpoint and retained legacy cache entry, including cascaded subagents and batch deletion. Delayed writes from the deleted lifecycle are blocked. Cleanup failures are reported as warnings; they do not undo session deletion. The configured DSH home may be a junction or symbolic link; links inside cache paths remain restricted.
 - **Archive / Unarchive** moves a session in and out of the active list while retaining its conversation history. Associated Git worktrees may be cleaned up according to DSH's settings.
-- **Move to workspace** keeps history, title, archive state and derived-session relationships intact, rewrites the session's `cwd` to the target workspace, synchronizes the runtime `workingDirectory` projection for active agents, and updates the live writer's header in place so any pending tool calls keep landing on the new path. When the session's `cwd` already equals the target workspace path but its membership was never recorded, only the missing membership is repaired: no `cwd` rewrite, no artifact rewrite or move, and no session restart.
+- **Move to workspace** keeps history and archive status. DSH 0.4 identifies workspaces by ID, even if they share a name or main folder. Review the destination folders before moving. The session switches to the new working directory and environment, which may grant write access to additional folders. Resolve any warnings about running tasks, queued input, remote hosts or unavailable directories first. A folder match alone never assigns an unowned session on DSH 0.4.
 - After a live move, new forks and side conversations inherit the destination directory. If DSH cannot update the data used for forks, close the session and retry the move.
 - **Migrate Agent preset** recomposes an idle live Agent's preset in place so the new tools take effect on the next turn without restarting DSH (while noting in the dialog that existing chat context is preserved and some plugin state may still require restarting DSH; if the host cannot recompose in place, it alerts cleanly), rewrites cold artifacts' latest `agent-preset/selected` event (or header if absent), and invalidates stale projection caches without modifying chat history.
 - The preset dialog opens with its choices ready. The action button indicates preparation; click it again to cancel. Preparation failures appear in the panel and can be retried.
@@ -73,7 +73,7 @@ Single and batch moves use a workspace tree. Preset migration uses a dropdown li
 - The workspace list shows each registered workspace, its session count and latest activity. Hover over a name to see its path or click it to filter the sessions page.
 - Search by name, path or group and filter by archive status. Sort by activity, name or manual order within a group. Batch mode supports archiving and restoring workspaces.
 - Each row has three actions, from left to right.
-  - **Archive / Unarchive** uses the session list icons. Archiving includes all unarchived sessions in the workspace. Running sessions block the operation. The plugin tries to undo partial changes on failure. Unarchiving restores only sessions archived with the workspace. Adding the same path again clears the workspace archive flag.
+  - **Archive / Unarchive** uses the session list icons. Archiving includes all unarchived sessions in the workspace. Running sessions block the operation. The plugin tries to undo partial changes on failure. Unarchiving restores only sessions archived with the workspace. When you add an archived workspace again, the plugin clears the archive flag for the workspace ID returned by DSH.
   - The **eye** hides or shows one workspace and its sessions in this client's sidebar. Sessions keep their archive status and running tasks continue. If the workspace is archived or its group is hidden, restore the workspace or show the group first. Showing a group preserves individual hiding preferences.
   - **⋯** sets the workspace group. When no group exists, this opens **New group** with the workspace preselected.
 
@@ -90,9 +90,13 @@ In **Workspaces**, choose **New group**, enter a name and optionally select work
 
 ### 1.7 Check session titles
 
-On DSH 0.3.0-rc.5 the plugin preserves cached titles on startup. An unopened session can still show “Untitled” or a folder name if a previous version cleared its cache or a move, preset migration or model change invalidated it.
+On DSH 0.4.0-rc.1 and 0.3.0-rc.5 the plugin preserves cached titles on startup. An unopened session can still show “Untitled” or a folder name if a previous version cleared its cache or a move, preset migration or model change invalidated it.
 
 Choose **Check session titles** at the bottom of Sessions. Each read-only check covers up to 20 candidates. Choose **Check more** for the next batch. Results show the original title when available in the log. Open a result to let DSH refresh its cache on a later save. Restore archived items first. The check never edits a log, renames a session or starts one automatically. It skips large, active, changing or unreadable sessions.
+
+If a session disappeared after a move and restart, choose **Check session titles** → **Check missing folders**. The plugin checks local storage for sessions missing `cwd`, including those absent from the sidebar. Choose **Restore** and verify the session ID, workspace, main folder and additional folders before choosing **Confirm restore**. The folders may have changed since the move.
+
+Recovery requires an offline V4 JSONL or Zstd log with verifiable workspace membership. Both the stored and decoded log must fit within 128 MiB. The plugin blocks recovery if the session is in use, multiple logs exist or membership is ambiguous. It backs up the original log under `dsh-session-manager/cwd-backups/` in the DSH home and preserves the session ID, history and archive status. Keep backups private because they contain session content.
 
 ### 1.8 Review and clean up hidden blank sessions
 
@@ -180,13 +184,14 @@ After changing plugin dependencies, `package.json`, bundle configuration, or oth
 - **Deletion is permanent**, so the UI always asks for confirmation. The API checks the session ID, directory boundary and artifact header before deletion; traversal, symlinks and junctions are refused.
 - Deletion previews group errors by directory and keep details collapsed. If a compressed V4 child session header lacks only its final newline, the plugin can still delete unrelated sessions after verifying the checksum, identity and parent chain. Deletion remains blocked for related sessions or ambiguous relationships. No damaged file is rewritten.
 - Blank cleanup uses separate `POST /blank-preview` and `POST /blank-cleanup` endpoints. Preview 1–20 distinct `sessionIds`. Submit the IDs marked `ready` in preview order with the single-use, two-minute `previewToken`. Regular deletion tokens cannot be used here.
-- Move and preset migration keep the live session / agent alive; only deletion cancels and disposes the session. Move updates the stored `cwd` and the existing live writer's header.
+- **Move and recovery APIs.** For a multi-folder destination, read `moveRevision` from `GET /workspaces` and send it as `targetRevision` in `POST /move` or in the batch `payload`. Refresh if the folders change. For recovery, use `GET /cwd-inspect` to list candidates. Submit one `sessionId` and its single-use `previewToken` to `POST /cwd-restore` within two minutes.
+- A move synchronizes the stored `cwd`, effective working directory and any recorded environment. Loaded sessions keep their existing writer. If the log write cannot be confirmed, keep the backup indicated in the message and check again.
 - Moves preserve DSH's persistent POSIX `session.lock`. The destination uses a hard link to the same inode, and the old directory can remain with just this lock. A busy cold-session lease, a different destination lock, or an unexpected source file such as a backup stops the move.
 - The management list hides subagent and side conversations (`origin: "subagent" | "side"`), while the move API rejects them (and cascading deletion cleans up descendant subagent/side sessions together with their parent). Rewind sessions (`origin: "rewind"`) remain normal visible sessions and are not cascade-deleted with an archived source. Blank sessions without a persisted artifact cannot be moved.
 - Cold rewrites preserve the artifact's stored format (V1 / V2 / V3 / V4 are all readable; the plugin never forces an upgrade). Moves and rewrites refuse corrupt / truncated Zstd logs or JSONL logs with incomplete final lines instead of publishing partial history.
 - Preset migration separates backup, publication and rollback. If rollback fails, recovery files are retained and their paths are included in the error; do not remove them.
 - If workspace rollback or restore stops partway, workspace management lists the remaining session IDs. Choose **Retry restore** to resume. If the host cannot confirm saving the record, choose **Retry save** in the same client to resend the record without repeating session commands.
-- On startup, sessions whose `cwd` names a registered workspace but whose membership record is missing are re-registered through the official DSH API (idempotent). Incomplete scans skip pruning only: existing membership is never dropped, and live sessions or memberships added during the scan are always preserved.
+- DSH 0.4 allows workspaces to share a main folder. The plugin uses workspace IDs and membership records and leaves unassigned sessions unassigned at startup. Older registries retain directory-based registration. Incomplete scans skip pruning. Live sessions and memberships added during a scan are preserved.
 - Plugin mutations are serialized per session and request bodies are limited to 64 KiB. This queue supplements, rather than replaces, DSH's own persistence coordination.
 - **Centralized API authentication** requires an authenticated owner on every `/session-manager/api/*` route before reading the request body. WebServer versions that supply a route peer are checked directly. Older, two-argument routes authenticate through `connection.admit()`. The plugin rejects requests with missing or non-owner credentials.
 - **Delete API.** For a single session, request `GET /delete-preview?sessionId=…` and send `result.previewToken` with the ID to `POST /delete`. For a batch, preview with `POST /delete-preview` and a `sessionIds` array, then send the same IDs in the same order and the token to `POST /batch` with `action: "delete"`. Receipts expire after two minutes. Reopen the preview after expiry, restart, or a change in scope. The host logs the time and requested IDs upon acceptance.
@@ -198,6 +203,7 @@ The table below lists compatible version combinations between DeepSeek Harness (
 
 | DeepSeek Harness (DSH) | dsh-session-manager | Environment |
 | :--- | :--- | :--- |
+| **v0.4.0-rc.1** | `0.8.6` | Desktop |
 | **v0.3.0-rc.5** | `0.8.5`, `0.8.4` | Desktop |
 | **v0.3.0-rc.4** | `0.8.3`, `0.8.2` | Desktop |
 | **v0.3.0-rc.2** | `0.8.1` | Desktop |
@@ -234,7 +240,7 @@ git diff --check
 
 Tests use isolated temporary directories and the real plugin entry point, never real sessions. CI runs syntax checks, tests and package checks on Windows and Linux with Node 22.15.0 and 24.
 
-Optional integration tests default to DSH `0.3.0-rc.5`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening. Cleanup tests use JSONL and Zstd logs to verify that sessions with a message before the first turn or an active writer are preserved.
+Optional integration tests default to DSH `0.4.0-rc.1`. Point both `DSH_MODULE_ROOT` and `DSH_MOVE_MODULE_ROOT` to an isolated `node_modules` directory containing the full runtime, then run `npm test`. To test another version, set `DSH_TEST_VERSION` to its exact version. Tests check the versions of the DSH packages they load and cover projection caching, session titles after restart, moves, forks, and model and reasoning effort settings after reopening. Cleanup tests use JSONL and Zstd logs to verify that sessions with a message before the first turn or an active writer are preserved. Workspace tests rebuild the registry and check the working directory, environment, missing-folder recovery and deletion reservations.
 
 You can also run `node scripts/smoke-test.mjs` against a running, isolated DSH Web test instance. This script contacts a live service.
 
