@@ -8,6 +8,11 @@ import { mountClient, nodes, text } from "./helpers/client-harness.mjs";
 // package.json version; derive it so a release bump does not stale fixtures.
 const PLUGIN_VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
+// Advance just the retry delay. Keep real, cancellable request deadlines.
+function mountPollingClient(options) {
+  return mountClient({ ...options, setTimeout: (fn, ms) => setTimeout(fn, ms === 1500 ? 0 : ms), clearTimeout });
+}
+
 test("UpdateDialog: renders in 'available' status with version info and action buttons", () => {
   const harness = mountClient();
   const { UpdateDialog, updateStore } = harness.exports;
@@ -264,7 +269,7 @@ test("updateStore.startUpdate: polls /update/status when connection is lost duri
   let installAttempted = false;
   let statusPolls = 0;
 
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       installAttempted = true;
       // Simulate network disconnect / route unmounting during HMR reload
@@ -481,7 +486,7 @@ test("updateStore.checkRecentStatus: retrieves and displays rolled-back task on 
   harness.dispose();
 });
 
-test("updateStore.checkRecentStatus: retrieves and displays completed task on startup", async () => {
+test("updateStore.checkRecentStatus: legacy currentVersion outranks an unverified applied flag", async () => {
   const harness = mountClient({
     fetchUpdateStatus: async () => ({
       ok: true,
@@ -501,8 +506,11 @@ test("updateStore.checkRecentStatus: retrieves and displays completed task on st
 
   assert.equal(updateStore.state.status, "done");
   assert.equal(updateStore.state.dialogOpen, true);
-  assert.equal(updateStore.state.currentVersion, "0.7.4-test.4");
+  assert.equal(updateStore.state.currentVersion, "0.7.4-test.3");
+  assert.equal(updateStore.state.runningVersion, "0.7.4-test.3");
+  assert.equal(updateStore.state.installedVersion, "0.7.4-test.4");
   assert.equal(updateStore.state.latestVersion, "0.7.4-test.4");
+  assert.equal(updateStore.state.application, "restart-required");
 
   const host = harness.mountComponent(UpdateDialog, { t: harness.t });
   const title = nodes(host.tree, n => n.props?.id === "sm-update-dialog-title")[0];
@@ -535,6 +543,7 @@ test("UpdateDialog & SettingsCard: closing dialog preserves installedVersion and
   assert.ok(cardText.includes("v1.0.0"), "Card must show current running v1.0.0");
   assert.ok(cardText.includes(harness.t("update.installedVersion")), "Card must show installed version label");
   assert.ok(cardText.includes("v1.2.0"), "Card must show installed v1.2.0");
+  assert.ok(cardText.includes(harness.t("update.done.restart", { from: "1.0.0", to: "1.2.0" })));
 
   host.dispose();
   harness.dispose();
@@ -626,7 +635,7 @@ test("updateStore.startUpdate: concurrent update from Page B adopts active task 
   };
 
   const harnessA = mountClient({ fetchUpdateInstall, fetchUpdateStatus });
-  const harnessB = mountClient({ fetchUpdateInstall, fetchUpdateStatus });
+  const harnessB = mountPollingClient({ fetchUpdateInstall, fetchUpdateStatus });
 
   const { updateStore: storeA, UpdateDialog: DialogA } = harnessA.exports;
   const { updateStore: storeB, UpdateDialog: DialogB } = harnessB.exports;
@@ -673,7 +682,7 @@ test("updateStore.startUpdate: concurrent update from Page B adopts active task 
 test("updateStore.startUpdate: Page B adopting active task correctly displays rollback when task fails", async () => {
   let serverActiveTask = { taskId: "task-A-rollback", version: "2.0.0" };
 
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => ({
       ok: false,
       code: "update-in-progress",
@@ -713,7 +722,7 @@ test("updateStore.startUpdate: Page B adopting active task correctly displays ro
 
 test("updateStore.startUpdate: status polling recovers from transient network failure", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Failed to fetch"); // Triggers polling
     },
@@ -745,7 +754,7 @@ test("updateStore.startUpdate: status polling recovers from transient network fa
 
 test("updateStore.startUpdate: status polling recovers from transient HTTP 404 response", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Failed to fetch");
     },
@@ -777,7 +786,7 @@ test("updateStore.startUpdate: status polling recovers from transient HTTP 404 r
 
 test("updateStore.startUpdate: business failure containing '404' immediately reports error and does not loop", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Connection reset");
     },
@@ -815,7 +824,7 @@ test("updateStore.startUpdate: business failure containing '404' immediately rep
 
 test("updateStore.startUpdate: business failure containing 'network' immediately reports error", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Connection reset");
     },
@@ -848,7 +857,7 @@ test("updateStore.startUpdate: business failure containing 'network' immediately
 
 test("updateStore.startUpdate: rollback containing 'fetch' immediately displays rollback result", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Connection reset");
     },
@@ -891,7 +900,7 @@ test("updateStore.startUpdate: rollback containing 'fetch' immediately displays 
 
 test("updateStore.startUpdate: recovery-required displays failure and manual recovery hint", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Connection reset");
     },
@@ -932,7 +941,7 @@ test("updateStore.startUpdate: recovery-required displays failure and manual rec
 
 test("updateStore.startUpdate: superseded task stops polling and does not report success", async () => {
   let polls = 0;
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Connection reset");
     },
@@ -965,7 +974,7 @@ test("updateStore.startUpdate: superseded task stops polling and does not report
 });
 
 test("updateStore.startUpdate: polling timeout reports unconfirmed status without assuming failure", async () => {
-  const harness = mountClient({
+  const harness = mountPollingClient({
     fetchUpdateInstall: async () => {
       throw new Error("Connection reset");
     },
