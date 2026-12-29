@@ -60,7 +60,10 @@ test("#86: captured sidebar target, no implicit open, preview, single confirmati
   const d = await dialog();
   assert.ok(!d.confirmDisabled && d.danger);
   assert.match(d.warning, /2/);
-  assert.match(d.warning, /运行/);
+  const popup = app.mountComponent(app.exports.ConfirmDialog, d);
+  t.after(() => popup.dispose());
+  assert.equal(text(popup.find(n => n.props?.role === "status")), app.t("confirm.delete.subagents", { count: 2 }));
+  assert.ok(text(popup.tree).includes(app.t("confirm.delete.running")));
   assert.ok(app.requests.some(x => x.url.endsWith("delete-preview?sessionId=b")));
   await d.onConfirm();
   await d.onConfirm();

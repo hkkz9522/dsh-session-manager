@@ -111,5 +111,7 @@ test("bulk: BatchResultDialog renders success / failed / skipped groups and a Re
 test("bulk: BatchPreviewDialog warns for delete and model changes and lists every affected session", () => {
   assert.match(SRC, /function BatchPreviewDialog/);
   assert.match(SRC, /warning \? h\("div", \{ className: "sm-bulkDialogWarn" \}, warning\) : null/);
-  assert.match(SRC, /action === "delete" \? t\("bulk\.dialog\.warning\.delete"\) : action === "model-select" \? t\("bulk\.model\.hint"\) : ""/);
+  assert.match(SRC, /bulkPreview\.action === "delete" \? deleteWarningProps\(t,/);
+  assert.match(SRC, /function deleteWarning\(props\)[\s\S]*?t\("bulk\.dialog\.warning\.delete"\)/);
+  assert.match(SRC, /action === "model-select" \? t\("bulk\.model\.hint"\) : ""/);
 });

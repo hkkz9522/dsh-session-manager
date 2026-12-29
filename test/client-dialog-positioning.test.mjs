@@ -378,6 +378,23 @@ test("secondary dialog positioning: bulk dialogs center over panel and portal to
   app.dispose();
 });
 
+test("#94 header delete keeps the footer above the bottom margin on short screens", async t => {
+  const app = mountClient({ sessions: SESSIONS, current: "s1", innerWidth: 1060, innerHeight: 226 });
+  t.after(() => app.dispose());
+  await app.mountHeader("s1");
+  const button = app.headerControl("删除会话");
+  const anchor = createMockPanel({ left: 632, right: 664, top: 7, bottom: 39 });
+  button.props.onClick({ currentTarget: anchor });
+  await app.flush();
+  const dialog = nodes(app.headerTree, n => n.type?.name === "ConfirmDialog")[0];
+  const popup = app.mountComponent(dialog.type, dialog.props);
+  t.after(() => popup.dispose());
+  const top = Number.parseFloat(popup.tree.props.style.top);
+  assert.ok(top >= 16 && top <= 47);
+  const section = popup.find(n => n.props?.role === "dialog");
+  assert.equal(section.props.style.maxHeight, `calc(100vh - ${top + 16}px)`);
+});
+
 test("secondary dialog: title-bar MoveDialog prompts for a workspace and focuses the current workspace on open", async () => {
   const app = mountClient({
     sessions: SESSIONS,
@@ -606,7 +623,8 @@ test("unified first line text formatting across single and bulk dialogs", async 
   assert.equal(text(desc), "「Alpha Session」：删除，不可恢复");
   let warn = nodes(host.tree, n => n.props?.className?.includes("sm-bulkDialogWarn"))[0];
   assert.ok(warn, "Single delete dialog must render warning banner");
-  assert.equal(text(warn), "删除操作不可撤销，请确认后再继续。");
+  assert.equal(text(nodes(warn, n => n.props?.role === "status")[0]), "未发现关联的子智能体会话。");
+  assert.equal(text(warn.props.children.at(-1)), "删除操作不可撤销，请确认后再继续。");
 
   // 2. Single Move dialog first line
   const moveBtn = nodes(row, node => node.type === "button" && text(node) === "移动至工作区")[0];
